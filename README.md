@@ -7,8 +7,38 @@ PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisaya
 > ürünü değildir. Windows sistem sanal kamerası henüz yoktur. OBS entegrasyonu
 > localhost Media Source üzerinden çalışır.
 
+## Hazır paketleri indirme
+
+Kaynak kod derlemeden denemek için
+[PhoneCam Pro v0.3.0 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.3.0-mvp)
+açın. Release altındaki dosyaları doğrudan da indirebilirsiniz:
+
+- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/PhoneCam-Pro-Android-v0.3.0-mvp-debug.apk)
+- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/PhoneCam-Pro-Windows-x64-v0.3.0-mvp.zip)
+- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/SHA256SUMS.txt)
+
+Android'de APK'yı indirip açın ve yalnız kullandığınız tarayıcı/dosya yöneticisi
+için “Bilinmeyen uygulama yükleme” izni verin. Bu bir test APK'sıdır ve Android
+debug anahtarıyla imzalanmıştır; mağaza/üretim imzası değildir.
+
+Windows'ta ZIP'i tamamen bir klasöre çıkarın, içindeki `Install-FFmpeg.cmd`
+dosyasını bir kez çalıştırın ve ardından `PhoneCam.Pro.exe` dosyasını açın.
+Paket self-contained olduğundan .NET kurmanız gerekmez. Kod imzası henüz
+olmadığı için SmartScreen uyarı gösterebilir; çalıştırmadan önce paketi
+`SHA256SUMS.txt` ile doğrulayın.
+
+```powershell
+Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.3.0-mvp.zip -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Android-v0.3.0-mvp-debug.apk -Algorithm SHA256
+```
+
+> Bu MVP test yayını gerçek Windows sanal kamerası içermez. OBS'de
+> `udp://127.0.0.1:5600` Media Source yöntemi kullanılır. Ayrıntılar aşağıdaki
+> [OBS Studio kurulumu](#obs-studio-kurulumu) bölümündedir.
+
 ## İçindekiler
 
+- [Hazır paketleri indirme](#hazır-paketleri-indirme)
 - [Çalışan özellikler](#çalışan-özellikler)
 - [Sistem gereksinimleri](#sistem-gereksinimleri)
 - [Depoyu indirme](#depoyu-indirme)
@@ -61,14 +91,14 @@ normal Wi-Fi yayını ADB veya geliştirici seçeneklerine bağlı değildir.
 ### Windows bilgisayar
 
 - Windows 10 veya Windows 11, x64
-- Git
-- [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
 - [FFmpeg](https://ffmpeg.org/download.html)
 - OBS kullanılacaksa [OBS Studio](https://obsproject.com/download)
 
+Hazır Windows release paketi self-contained'dır; .NET veya Git kurulumu istemez.
+Kaynak koddan build almak için ayrıca Git ve
+[.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) gerekir.
 Depo .NET SDK `8.0.422` feature bandını kullanır ve daha yeni uyumlu 8.0 patch
-sürümüne izin verir. Yalnız yayımlanmış Windows paketini çalıştıracaksanız SDK
-yerine .NET 8 Desktop Runtime yeterlidir.
+sürümüne izin verir.
 
 ## Depoyu indirme
 
@@ -150,6 +180,10 @@ Mikrofon izni istenmez; mevcut MVP video-only'dir.
 
 ## Windows uygulamasını kurma
 
+Hazır paketi kullanıyorsanız [Hazır paketleri indirme](#hazır-paketleri-indirme)
+bölümündeki ZIP'i çıkarıp içindeki yönergeleri uygulamanız yeterlidir. Aşağıdaki
+adımlar yalnız kaynak koddan build almak isteyen geliştiriciler içindir.
+
 ### 1. .NET kurulumunu doğrulama
 
 ```powershell
@@ -214,19 +248,18 @@ network erişimi gerekli değildir.
 
 ### Release klasörü üretme
 
-Framework-dependent Windows x64 paketi:
+Self-contained Windows x64 paketi:
 
 ```powershell
 dotnet publish PhoneCam.App\PhoneCam.App.csproj `
   -c Release `
   -r win-x64 `
-  --self-contained false `
+  --self-contained true `
   -o ..\artifacts\phonecam-pro-win-x64
 ```
 
-Hedef bilgisayarda .NET Runtime kurmak istemiyorsanız `--self-contained true`
-kullanabilirsiniz; çıktı boyutu belirgin biçimde büyür. Her iki durumda da
-FFmpeg ayrıca kurulmalı veya `ffmpeg/ffmpeg.exe` olarak eklenmelidir.
+Bu çıktı hedef bilgisayarda .NET Runtime istemez fakat boyutu belirgin biçimde
+büyüktür. FFmpeg ayrıca kurulmalı veya `ffmpeg/ffmpeg.exe` olarak eklenmelidir.
 
 ## İlk eşleştirme ve yayın
 
@@ -427,6 +460,7 @@ Tam liste: [docs/known-limitations.md](docs/known-limitations.md).
 
 ## Lisans
 
-Proje ana dağıtım lisansı henüz seçilmedi. AndroidX/Kotlin/QRCoder ve FFmpeg
-lisans bildirimleri, codec/patent incelemesi, SBOM ve signing tamamlanmadan public
-release üretilmemelidir.
+Proje ana dağıtım lisansı henüz seçilmedi. v0.3.0-mvp yalnız test amaçlı, imzasız
+bir ön sürümdür. AndroidX/Kotlin/QRCoder lisans bildirimleri, codec/patent
+incelemesi, SBOM ve üretim signing tamamlanmadan production release
+üretilmemelidir. FFmpeg binary'si dağıtım paketine dahil değildir.

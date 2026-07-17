@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
-import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Reads Camera2 metadata and probes whether directly exposed IDs can actually open. */
 class AndroidCameraCatalog(context: Context) : AutoCloseable {
@@ -109,7 +109,9 @@ class AndroidCameraCatalog(context: Context) : AutoCloseable {
                     streamMap.getOutputMinFrameDuration(SurfaceTexture::class.java, size)
                 }.getOrDefault(0L)
                 val maximumFps = minimumFrameDuration.takeIf { it > 0L }
-                    ?.let { floor(1_000_000_000.0 / it).toInt() }
+                    // Camera HAL durations are integer nanoseconds; rounding avoids 16,666,667 ns
+                    // being misclassified as 59 FPS when the device also advertises a 60 FPS range.
+                    ?.let { (1_000_000_000.0 / it).roundToInt() }
                 VideoOutputCapability(VideoSize(size.width, size.height), maximumFps)
             }
             ?.distinctBy { it.size }

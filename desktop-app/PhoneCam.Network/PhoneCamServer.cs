@@ -34,6 +34,7 @@ public sealed class PhoneCamServer : IAsyncDisposable
     public event Action? PhoneDisconnected;
     public event Action<VideoConfig>? VideoConfigured;
     public event Action<ProtocolFrame>? VideoNalReceived;
+    public event Action<WireError>? RemoteError;
     public event Action<DeviceTelemetry>? TelemetryReceived;
     public event Action<Exception>? ServerError;
 
@@ -218,6 +219,9 @@ public sealed class PhoneCamServer : IAsyncDisposable
                         break;
                     case ProtocolFrameType.End:
                         return;
+                    case ProtocolFrameType.Error:
+                        RemoteError?.Invoke(frame.Deserialize<WireError>());
+                        break;
                 }
             }
         }

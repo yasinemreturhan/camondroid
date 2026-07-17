@@ -15,9 +15,13 @@
   paketi, installer/signing ve auto-update MVP adayında yoktur.
 - Android streaming sırasında yerel canlı preview fan-out yoktur; kamera servisin
   tek sahipliğindedir. UI bağlantı/telemetri durumunu göstermeye devam eder.
-- Termal politika bitrate ve mevcut düşük çözünürlük fallback'ini uygular. FPS
-  düşüşü yalnız cihaz için ayrıca capability-doğrulanmış profil eklendiğinde güvenle
-  etkinleştirilecektir; unsupported FPS zorlanmaz.
+- 60 FPS yalnız Camera2 çıkış süresi, FPS aralığı ve donanımsal H.264 encoder
+  kesişimi doğrulandığında gösterilir. Gerçek sürdürülebilir FPS/ısınma yine fiziksel
+  cihaz testine bağlıdır; Moderate durumda mevcut 30 FPS fallback'i uygulanır.
+- Döndürme Windows GPU/CPU hattında yapılır. Döndürme aktifken OBS relay H.264'ü
+  `libx264` ile yeniden encode eder; FFmpeg build'inin bu encoder'ı içermesi gerekir
+  ve PC yükü/dönüş gecikmesi artabilir.
+- Torch yalnız aktif Camera2 ID'si `FLASH_INFO_AVAILABLE` bildiriyorsa kullanılabilir.
 - OEM private kamera lensleri Camera2'de görünmeyebilir; uygulama bunları açamaz.
   Lens etiketi metadata tabanlı tahmindir; macro güvenilir çıkarılamaz.
 - Thermal headroom NaN/unsupported olabilir; Celsius gösterilmez. Ekran kapalı ve

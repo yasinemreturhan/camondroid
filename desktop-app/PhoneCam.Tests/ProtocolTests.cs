@@ -53,5 +53,11 @@ public sealed class ProtocolTests
         Assert.Contains("\"version\":1", json, StringComparison.Ordinal);
         Assert.Contains("\"type\":\"set_bitrate\"", json, StringComparison.Ordinal);
         Assert.Contains("\"bitrateKbps\":2500", json, StringComparison.Ordinal);
+
+        var torchFrame = ProtocolFrame.Json(
+            ProtocolFrameType.Control,
+            new ControlMessage(1, "set_torch", TorchEnabled: true));
+        var torchJson = System.Text.Encoding.UTF8.GetString(torchFrame.Payload);
+        Assert.Contains("\"torchEnabled\":true", torchJson, StringComparison.Ordinal);
     }
 }

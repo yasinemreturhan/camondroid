@@ -31,6 +31,10 @@ class StreamingCameraController(context: Context) {
     private val mutex = Mutex()
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+    private var encoderSurface: Surface? = null
+    private var activeCameraId: String? = null
+    private var activeProfile: VideoProfile? = null
+    private var torchEnabled = false
 
     @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.CAMERA)
@@ -41,16 +45,36 @@ class StreamingCameraController(context: Context) {
             device = opened
             val configured = createSession(opened, encoderSurface)
             session = configured
-            val request = opened.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                addTarget(encoderSurface)
-                set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-                set(CaptureRequest.CONTROL_CAPTURE_INTENT, CaptureRequest.CONTROL_CAPTURE_INTENT_VIDEO_RECORD)
-                selectFpsRange(cameraId, profile.fps)?.let {
-                    set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
-                }
-            }.build()
+            this.encoderSurface = encoderSurface
+            activeCameraId = cameraId
+            activeProfile = profile
+            val request = buildRequest(opened, cameraId, encoderSurface, profile)
             configured.setRepeatingRequest(request, null, handler)
         }
+    }
+
+    /** Updates torch on the active capture request; returns false when the selected lens has no flash. */
+    suspend fun setTorch(enabled: Boolean): Boolean = mutex.withLock {
+        val opened = device ?: return@withLock false
+        val configured = session ?: return@withLock false
+        val cameraId = activeCameraId ?: return@withLock false
+        val surface = encoderSurface ?: return@withLock false
+        val profile = activeProfile ?: return@withLock false
+        val supported = cameraManager.getCameraCharacteristics(cameraId)
+            .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        if (enabled && !supported) return@withLock false
+
+        val previous = torchEnabled
+        torchEnabled = enabled
+        runCatching {
+            configured.setRepeatingRequest(buildRequest(opened, cameraId, surface, profile), null, handler)
+        }.fold(
+            onSuccess = { true },
+            onFailure = {
+                torchEnabled = previous
+                false
+            },
+        )
     }
 
     suspend fun stop() = mutex.withLock { closeResources() }
@@ -112,6 +136,23 @@ class StreamingCameraController(context: Context) {
             ?.filter { it.contains(fps) }
             ?.minWithOrNull(compareBy<Range<Int>>({ it.upper - it.lower }, { -it.lower }))
 
+    private fun buildRequest(
+        opened: CameraDevice,
+        cameraId: String,
+        surface: Surface,
+        profile: VideoProfile,
+    ): CaptureRequest = opened.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+        addTarget(surface)
+        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+        set(CaptureRequest.CONTROL_CAPTURE_INTENT, CaptureRequest.CONTROL_CAPTURE_INTENT_VIDEO_RECORD)
+        selectFpsRange(cameraId, profile.fps)?.let {
+            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+        }
+        val supportsTorch = cameraManager.getCameraCharacteristics(cameraId)
+            .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        if (torchEnabled && supportsTorch) set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+    }.build()
+
     private fun closeResources() {
         runCatching { session?.stopRepeating() }
         runCatching { session?.abortCaptures() }
@@ -119,6 +160,9 @@ class StreamingCameraController(context: Context) {
         runCatching { device?.close() }
         session = null
         device = null
+        encoderSurface = null
+        activeCameraId = null
+        activeProfile = null
     }
 
     private class CameraStreamException(message: String) : Exception(message)

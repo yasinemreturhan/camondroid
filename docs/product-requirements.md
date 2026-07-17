@@ -13,7 +13,7 @@ ağ bağımlı hedeflerdir, garanti değildir.
    lensleri özellikleriyle görür; tahmini lens adı kesin bilgi gibi sunulmaz.
 2. Telefon ve tek bir yetkili bilgisayar QR ile eşleşir; eşleşme olmadan medya
    veya kontrol kanalı açılamaz.
-3. 720p/1080p 30 FPS H.264 akışı yerel Wi-Fi üzerinden Windows önizlemesine ve
+3. 720p/1080p 30 FPS ve destekleyen cihazlarda 60 FPS H.264 akışı yerel Wi-Fi üzerinden Windows önizlemesine ve
    `PhoneCam Virtual Camera` çıkışına ulaşır.
 4. Akış görünür bir kullanıcı eylemiyle başlar, kamera tipi foreground service
    ve kalıcı bildirimle ekran kapalıyken devam eder.
@@ -28,7 +28,7 @@ Bu bölüm ürün kabul hedefidir. Gerçekleşen ve açık maddeler için
 `docs/reports/phase-3-5-mvp.md` ve `docs/known-limitations.md` esas alınır.
 
 - Android 10+ gerçek cihazda kamera izni, keşif, seçim ve yerel önizleme çalışır.
-- Yalnızca kamera ve encoder kesişiminde desteklenen 720p/1080p 30 FPS profilleri
+- Yalnızca kamera ve encoder kesişiminde desteklenen 720p/1080p 30/60 FPS profilleri
   seçilebilir.
 - Android ve Windows aynı ağda mDNS ile birbirini bulur.
 - QR eşleştirme tek kullanımlık, süreli ve replay korumalıdır.

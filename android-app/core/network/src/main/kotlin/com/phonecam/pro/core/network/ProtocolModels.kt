@@ -100,6 +100,7 @@ data class WireControl(
     val type: String,
     val cameraId: String? = null,
     val bitrateKbps: Int? = null,
+    val torchEnabled: Boolean? = null,
 )
 
 @Serializable

@@ -14,7 +14,12 @@ public sealed record DeviceTelemetry(
     long EncodedFrames,
     long DroppedFrames,
     int ReconnectAttempt);
-public sealed record ControlMessage(int Version, string Type, string? CameraId = null, int? BitrateKbps = null);
+public sealed record ControlMessage(
+    int Version,
+    string Type,
+    string? CameraId = null,
+    int? BitrateKbps = null,
+    bool? TorchEnabled = null);
 public sealed record WireError(string Code, string Message, bool Retryable);
 
 public sealed record ConnectedPhone(

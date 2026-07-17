@@ -30,6 +30,7 @@ import com.phonecam.pro.core.network.ProtocolFrame
 import com.phonecam.pro.core.network.ProtocolFrameFlags
 import com.phonecam.pro.core.network.ProtocolFrameType
 import com.phonecam.pro.core.network.WireControl
+import com.phonecam.pro.core.network.WireError
 import com.phonecam.pro.core.network.WireTelemetry
 import com.phonecam.pro.core.network.WireVideoConfig
 import com.phonecam.pro.core.security.PairedComputer
@@ -320,6 +321,23 @@ class CameraStreamingService : Service() {
                     }
                     "stop" -> stopByUser()
                     "switch_camera" -> control.cameraId?.let(::switchCameraFromDesktop) ?: switchToNextCamera()
+                    "set_torch" -> {
+                        val enabled = control.torchEnabled ?: false
+                        if (!cameraController.setTorch(enabled)) {
+                            connection.write(
+                                ProtocolFrame(
+                                    type = ProtocolFrameType.ERROR,
+                                    payload = json.encodeToString(
+                                        WireError(
+                                            code = "TORCH_UNAVAILABLE",
+                                            message = "Seçili kamera flaş/torch kullanımını desteklemiyor.",
+                                            retryable = false,
+                                        ),
+                                    ).encodeToByteArray(),
+                                ),
+                            )
+                        }
+                    }
                 }
             }
             ProtocolFrameType.END -> error("Desktop ended stream")
@@ -384,9 +402,13 @@ class CameraStreamingService : Service() {
         val thermalBitrate = (requestedBitrateKbps * decision.bitrateScale).toInt()
         if (thermalBitrate > 0) encoder.setBitrateKbps(thermalBitrate)
         val maxHeight = decision.maximumHeight
+        val maxFps = decision.maximumFps
         val fallback = fallbackProfile
-        if (maxHeight != null && requestedProfile.size.height > maxHeight &&
-            fallback != null && fallback.size.height <= maxHeight
+        val profileExceedsLimit = (maxHeight != null && requestedProfile.size.height > maxHeight) ||
+            (maxFps != null && requestedProfile.fps > maxFps)
+        if (profileExceedsLimit && fallback != null &&
+            (maxHeight == null || fallback.size.height <= maxHeight) &&
+            (maxFps == null || fallback.fps <= maxFps)
         ) {
             requestedProfile = fallback
             restartSession()

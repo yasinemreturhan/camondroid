@@ -41,6 +41,8 @@ object StreamingServiceContract {
     }
 
     private fun defaultBitrate(profile: VideoProfile): Int = when {
+        profile.size.height >= 1080 && profile.fps >= 60 -> 10_000
+        profile.fps >= 60 -> 6_000
         profile.size.height >= 1080 -> 6_000
         else -> 3_000
     }

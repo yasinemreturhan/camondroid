@@ -18,6 +18,9 @@ public partial class MainWindow : Window
     private PhoneCamServer? _server;
     private FfmpegVideoPipeline? _videoPipeline;
     private WriteableBitmap? _previewBitmap;
+    private VideoConfig? _lastVideoConfig;
+    private int _rotationDegrees;
+    private bool _torchEnabled;
     private long _lastRenderedSequence;
 
     public MainWindow()
@@ -54,8 +57,19 @@ public partial class MainWindow : Window
                 StatusText.Text = "Bağlantı kesildi; Android otomatik yeniden bağlanacak.";
             });
             _server.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
-            _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(frame.Payload);
+            _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
+                frame.Payload,
+                (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
             _server.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
+            _server.RemoteError += error => OnUi(() =>
+            {
+                if (error.Code == "TORCH_UNAVAILABLE")
+                {
+                    _torchEnabled = false;
+                    TorchButton.Content = "Flaşı aç";
+                }
+                StatusText.Text = error.Message;
+            });
             _server.ServerError += exception => OnUi(() => StatusText.Text = $"Alıcı hatası: {FriendlyError(exception)}");
             await _server.StartAsync(45820, _lifetime.Token);
             ShowNewPairingOffer();
@@ -69,16 +83,24 @@ public partial class MainWindow : Window
 
     private async Task ConfigureVideoAsync(VideoConfig config)
     {
+        _lastVideoConfig = config;
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
         try
         {
-            _previewBitmap = new WriteableBitmap(config.Width, config.Height, 96, 96, PixelFormats.Bgra32, null);
+            _videoPipeline = new FfmpegVideoPipeline(config, new VideoTransform(_rotationDegrees));
+            _previewBitmap = new WriteableBitmap(
+                _videoPipeline.OutputWidth,
+                _videoPipeline.OutputHeight,
+                96,
+                96,
+                PixelFormats.Bgra32,
+                null);
             PreviewImage.Source = _previewBitmap;
-            _videoPipeline = new FfmpegVideoPipeline(config);
             _videoPipeline.FrameDecoded += frame => OnUi(() => RenderFrame(frame));
             _videoPipeline.PipelineError += exception => OnUi(() => StatusText.Text = $"Video hatası: {exception.Message}");
             _videoPipeline.PipelineWarning += warning => OnUi(() => ObsStatusText.Text = warning);
-            VideoText.Text = $"{config.Width}×{config.Height} · {config.Fps} FPS\nH.264 · {config.BitrateKbps:N0} kbps";
+            _videoPipeline.RecoveryRequested += reason => _ = RequestDecoderRecoveryAsync(reason);
+            VideoText.Text = $"{config.Width}×{config.Height} · {config.Fps} FPS\nH.264 · {config.BitrateKbps:N0} kbps · dönüş {_rotationDegrees}°";
             WaitingPanel.Visibility = Visibility.Collapsed;
             StatusText.Text = "H.264 akışı alınıyor; OBS yerel çıkışı aktif.";
         }
@@ -99,7 +121,10 @@ public partial class MainWindow : Window
             checked(frame.Width * 4),
             0);
         _lastRenderedSequence = frame.Sequence;
-        FrameText.Text = $"{_lastRenderedSequence:N0} kare";
+        var metrics = _videoPipeline?.Metrics;
+        FrameText.Text = metrics is null
+            ? $"{_lastRenderedSequence:N0} kare"
+            : $"{_lastRenderedSequence:N0} kare · decoder kuyruk kaybı {metrics.DecoderQueueDrops:N0}";
     }
 
     private void ShowTelemetry(DeviceTelemetry telemetry)
@@ -146,6 +171,39 @@ public partial class MainWindow : Window
     private async void StopStream_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "stop"));
 
+    private async void RotateClockwise_Click(object sender, RoutedEventArgs e)
+    {
+        _rotationDegrees = (_rotationDegrees + 90) % 360;
+        await ReconfigureTransformAsync();
+    }
+
+    private async void ResetRotation_Click(object sender, RoutedEventArgs e)
+    {
+        _rotationDegrees = 0;
+        await ReconfigureTransformAsync();
+    }
+
+    private async void ToggleTorch_Click(object sender, RoutedEventArgs e)
+    {
+        _torchEnabled = !_torchEnabled;
+        TorchButton.Content = _torchEnabled ? "Flaşı kapat" : "Flaşı aç";
+        await SendControlAsync(new ControlMessage(
+            PhoneCamProtocol.Version,
+            "set_torch",
+            TorchEnabled: _torchEnabled));
+    }
+
+    private async Task ReconfigureTransformAsync()
+    {
+        if (_lastVideoConfig is null)
+        {
+            StatusText.Text = "Döndürmek için önce video akışını başlatın.";
+            return;
+        }
+        await ConfigureVideoAsync(_lastVideoConfig);
+        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+    }
+
     private async Task SendControlAsync(ControlMessage message)
     {
         try
@@ -154,6 +212,12 @@ public partial class MainWindow : Window
             await _server.SendControlAsync(message, _lifetime.Token);
         }
         catch (Exception exception) { StatusText.Text = FriendlyError(exception); }
+    }
+
+    private async Task RequestDecoderRecoveryAsync(string reason)
+    {
+        OnUi(() => StatusText.Text = reason);
+        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
     }
 
     private void OnUi(Action action) => Dispatcher.BeginInvoke(action);

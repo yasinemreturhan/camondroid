@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.view.Surface
 import com.phonecam.pro.core.common.VideoProfile
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 
 data class EncodedVideoFrame(
     val annexB: ByteArray,
@@ -127,7 +128,31 @@ class H264SurfaceEncoder {
     }
 
     private fun selectEncoder(profile: VideoProfile): MediaCodecInfo? {
-        return MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        return H264EncoderCapabilities.findEncoder(profile)
+    }
+
+    private fun ByteBuffer.copyBytes(): ByteArray {
+        val duplicate = duplicate()
+        val bytes = ByteArray(duplicate.remaining())
+        duplicate.get(bytes)
+        return bytes
+    }
+
+    private companion object {
+        const val KEYFRAME_INTERVAL_SECONDS = 1
+    }
+}
+
+/** Reports only H.264 profiles supported by a Surface-input encoder on this device. */
+object H264EncoderCapabilities {
+    private val supportCache = ConcurrentHashMap<String, Boolean>()
+
+    fun supports(profile: VideoProfile): Boolean = supportCache.getOrPut(profile.id) {
+        findEncoder(profile) != null
+    }
+
+    internal fun findEncoder(profile: VideoProfile): MediaCodecInfo? =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
             .asSequence()
             .filter { it.isEncoder }
             .filter { MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes }
@@ -144,18 +169,6 @@ class H264SurfaceEncoder {
             }
             .sortedByDescending { it.isHardwareAccelerated }
             .firstOrNull()
-    }
-
-    private fun ByteBuffer.copyBytes(): ByteArray {
-        val duplicate = duplicate()
-        val bytes = ByteArray(duplicate.remaining())
-        duplicate.get(bytes)
-        return bytes
-    }
-
-    private companion object {
-        const val KEYFRAME_INTERVAL_SECONDS = 2
-    }
 }
 
 internal object AnnexB {

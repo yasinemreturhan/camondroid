@@ -5,15 +5,41 @@ using PhoneCam.Core;
 namespace PhoneCam.Media;
 
 public sealed record DecodedVideoFrame(int Width, int Height, byte[] Bgra, long Sequence);
+public sealed record VideoPipelineMetrics(long ReceivedSamples, long DecodedFrames, long DecoderQueueDrops, long RelayQueueDrops);
+
+public sealed record VideoTransform
+{
+    public VideoTransform(int rotationDegrees = 0)
+    {
+        if (rotationDegrees is not (0 or 90 or 180 or 270))
+            throw new ArgumentOutOfRangeException(nameof(rotationDegrees), "Rotation must be 0, 90, 180 or 270 degrees.");
+        RotationDegrees = rotationDegrees;
+    }
+
+    public int RotationDegrees { get; }
+    public bool SwapsDimensions => RotationDegrees is 90 or 270;
+    public string? FfmpegFilter => RotationDegrees switch
+    {
+        0 => null,
+        90 => "transpose=clock",
+        180 => "hflip,vflip",
+        270 => "transpose=cclock",
+        _ => throw new InvalidOperationException(),
+    };
+}
+
+internal sealed record EncodedVideoSample(byte[] AnnexB, bool IsKeyFrame);
 
 /// <summary>Feeds Annex-B H.264 to a low-latency FFmpeg decoder and to an OBS-compatible local UDP relay.</summary>
 public sealed class FfmpegVideoPipeline : IAsyncDisposable
 {
     public const string DefaultObsMediaSource = "udp://127.0.0.1:5600";
     private readonly VideoConfig _config;
-    private readonly Channel<byte[]> _decoderInput = CreateInputChannel();
-    private readonly Channel<byte[]> _relayInput = CreateInputChannel();
+    private readonly VideoTransform _transform;
+    private readonly Channel<EncodedVideoSample> _decoderInput;
+    private readonly Channel<EncodedVideoSample> _relayInput;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly DecoderRecoveryPolicy _recoveryPolicy = new();
     private readonly Process _decoder;
     private readonly Process _relay;
     private readonly Task _decoderFeedTask;
@@ -21,26 +47,49 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
     private readonly Task _decodeTask;
     private readonly Task _decoderErrorTask;
     private readonly Task _relayErrorTask;
+    private readonly Task _watchdogTask;
     private volatile bool _relayAvailable = true;
     private string? _decoderDiagnostic;
     private string? _relayDiagnostic;
     private long _decodedSequence;
+    private long _receivedSamples;
+    private long _decoderQueueDrops;
+    private long _relayQueueDrops;
+    private long _lastInputTicks;
+    private long _lastDecodedTicks;
+    private long _lastRecoveryTicks;
+    private int _decoderDropObserved;
 
-    private static Channel<byte[]> CreateInputChannel() => Channel.CreateBounded<byte[]>(
+    private static Channel<EncodedVideoSample> CreateInputChannel(Action<EncodedVideoSample> onDropped) =>
+        Channel.CreateBounded(
         new BoundedChannelOptions(8)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = false,
-        });
+        }, onDropped);
 
-    public FfmpegVideoPipeline(VideoConfig config, string? ffmpegPath = null, string? obsMediaSource = null)
+    public FfmpegVideoPipeline(
+        VideoConfig config,
+        VideoTransform? transform = null,
+        string? ffmpegPath = null,
+        string? obsMediaSource = null)
     {
         if (!string.Equals(config.Codec, "H264", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException($"MVP decoder supports H.264, not {config.Codec}.");
         if (config.Width <= 0 || config.Height <= 0 || config.Width > 7680 || config.Height > 4320)
             throw new ArgumentOutOfRangeException(nameof(config), "Invalid video dimensions.");
         _config = config;
+        _transform = transform ?? new VideoTransform();
+        var now = Stopwatch.GetTimestamp();
+        _lastInputTicks = now;
+        _lastDecodedTicks = now;
+        _decoderInput = CreateInputChannel(_ =>
+        {
+            Interlocked.Increment(ref _decoderQueueDrops);
+            Interlocked.Exchange(ref _decoderDropObserved, 1);
+        });
+        _relayInput = CreateInputChannel(_ => Interlocked.Increment(ref _relayQueueDrops));
         var executable = FfmpegLocator.Resolve(ffmpegPath);
         _decoder = StartDecoder(executable);
         _relay = StartRelay(executable, obsMediaSource ?? DefaultObsMediaSource);
@@ -49,16 +98,29 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         _decodeTask = DecodeAsync(_lifetime.Token);
         _decoderErrorTask = DrainErrorsAsync(_decoder, line => _decoderDiagnostic = line, _lifetime.Token);
         _relayErrorTask = DrainErrorsAsync(_relay, line => _relayDiagnostic = line, _lifetime.Token);
+        _watchdogTask = WatchDecoderAsync(_lifetime.Token);
     }
 
     public event Action<DecodedVideoFrame>? FrameDecoded;
     public event Action<Exception>? PipelineError;
     public event Action<string>? PipelineWarning;
+    public event Action<string>? RecoveryRequested;
 
-    public bool TryWrite(ReadOnlySpan<byte> annexB)
+    public int OutputWidth => _transform.SwapsDimensions ? _config.Height : _config.Width;
+    public int OutputHeight => _transform.SwapsDimensions ? _config.Width : _config.Height;
+
+    public VideoPipelineMetrics Metrics => new(
+        Interlocked.Read(ref _receivedSamples),
+        Interlocked.Read(ref _decodedSequence),
+        Interlocked.Read(ref _decoderQueueDrops),
+        Interlocked.Read(ref _relayQueueDrops));
+
+    public bool TryWrite(ReadOnlySpan<byte> annexB, bool isKeyFrame = false)
     {
         if (_lifetime.IsCancellationRequested) return false;
-        var sample = annexB.ToArray();
+        var sample = new EncodedVideoSample(annexB.ToArray(), isKeyFrame);
+        Interlocked.Increment(ref _receivedSamples);
+        Interlocked.Exchange(ref _lastInputTicks, Stopwatch.GetTimestamp());
         var decoderAccepted = _decoderInput.Writer.TryWrite(sample);
         if (_relayAvailable) _relayInput.Writer.TryWrite(sample);
         return decoderAccepted;
@@ -66,26 +128,47 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
 
     private Process StartDecoder(string executable)
     {
-        var arguments = new[]
+        var arguments = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-fflags", "+nobuffer+genpts", "-flags", "low_delay",
             "-analyzeduration", "100000", "-probesize", "32768", "-r", _config.Fps.ToString(),
-            "-f", "h264", "-i", "pipe:0", "-an", "-fps_mode", "passthrough",
-            "-flush_packets", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1",
+            "-f", "h264", "-i", "pipe:0", "-an",
         };
+        AddVideoFilter(arguments);
+        arguments.AddRange(["-fps_mode", "passthrough", "-flush_packets", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]);
         return StartProcess(executable, arguments, redirectOutput: true);
     }
 
     private Process StartRelay(string executable, string output)
     {
-        var arguments = new[]
+        var arguments = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-fflags", "+nobuffer+genpts", "-flags", "low_delay",
             "-analyzeduration", "100000", "-probesize", "32768", "-r", _config.Fps.ToString(),
-            "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "copy", "-flush_packets", "1",
-            "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", output + "?pkt_size=1316",
+            "-f", "h264", "-i", "pipe:0", "-an",
         };
+        if (_transform.FfmpegFilter is null)
+        {
+            arguments.AddRange(["-c:v", "copy"]);
+        }
+        else
+        {
+            AddVideoFilter(arguments);
+            arguments.AddRange([
+                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-pix_fmt", "yuv420p", "-g", _config.Fps.ToString(), "-keyint_min", _config.Fps.ToString(),
+                "-sc_threshold", "0", "-bf", "0",
+            ]);
+        }
+        arguments.AddRange(["-flush_packets", "1", "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", output + "?pkt_size=1316"]);
         return StartProcess(executable, arguments, redirectOutput: false);
+    }
+
+    private void AddVideoFilter(ICollection<string> arguments)
+    {
+        if (_transform.FfmpegFilter is not { } filter) return;
+        arguments.Add("-vf");
+        arguments.Add(filter);
     }
 
     private static Process StartProcess(string executable, IEnumerable<string> arguments, bool redirectOutput)
@@ -106,15 +189,15 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
 
     private async Task FeedAsync(
         Process process,
-        ChannelReader<byte[]> input,
+        ChannelReader<EncodedVideoSample> input,
         bool required,
         CancellationToken cancellationToken)
     {
         try
         {
-            await foreach (var nal in input.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var sample in input.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                await process.StandardInput.BaseStream.WriteAsync(nal, cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.WriteAsync(sample.AnnexB, cancellationToken).ConfigureAwait(false);
                 await process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
         }
@@ -140,7 +223,7 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
 
     private async Task DecodeAsync(CancellationToken cancellationToken)
     {
-        var frameBytes = checked(_config.Width * _config.Height * 4);
+        var frameBytes = checked(OutputWidth * OutputHeight * 4);
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -148,15 +231,44 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
                 var frame = new byte[frameBytes];
                 await _decoder.StandardOutput.BaseStream.ReadExactlyAsync(frame, cancellationToken).ConfigureAwait(false);
                 FrameDecoded?.Invoke(new DecodedVideoFrame(
-                    _config.Width,
-                    _config.Height,
+                    OutputWidth,
+                    OutputHeight,
                     frame,
                     Interlocked.Increment(ref _decodedSequence)));
+                Interlocked.Exchange(ref _lastDecodedTicks, Stopwatch.GetTimestamp());
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (EndOfStreamException exception) when (!_lifetime.IsCancellationRequested) { PipelineError?.Invoke(exception); }
         catch (Exception exception) { PipelineError?.Invoke(exception); }
+    }
+
+    private async Task WatchDecoderAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var now = Stopwatch.GetTimestamp();
+                var dropped = Interlocked.Exchange(ref _decoderDropObserved, 0) == 1;
+                if (!_recoveryPolicy.ShouldRequestKeyFrame(
+                        now,
+                        Interlocked.Read(ref _lastInputTicks),
+                        Interlocked.Read(ref _lastDecodedTicks),
+                        Interlocked.Read(ref _lastRecoveryTicks),
+                        dropped))
+                {
+                    continue;
+                }
+
+                Interlocked.Exchange(ref _lastRecoveryTicks, now);
+                RecoveryRequested?.Invoke(dropped
+                    ? "Decoder kuyruğu kare düşürdü; otomatik keyframe isteniyor."
+                    : "Video verisi geliyor ancak decoder görüntüsü ilerlemiyor; otomatik keyframe isteniyor.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
     private static async Task DrainErrorsAsync(
@@ -192,7 +304,8 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
                 _relayFeedTask,
                 _decodeTask,
                 _decoderErrorTask,
-                _relayErrorTask).ConfigureAwait(false);
+                _relayErrorTask,
+                _watchdogTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         _decoder.Dispose();

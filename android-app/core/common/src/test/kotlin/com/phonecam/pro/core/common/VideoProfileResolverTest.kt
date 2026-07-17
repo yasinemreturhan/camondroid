@@ -5,7 +5,7 @@ import org.junit.Test
 
 class VideoProfileResolverTest {
     @Test
-    fun `only requested mvp sizes with thirty fps are returned`() {
+    fun `only requested sizes with camera supported frame rates are returned`() {
         val camera = descriptor(
             outputs = listOf(
                 VideoOutputCapability(VideoSize(640, 480), 60),
@@ -16,6 +16,22 @@ class VideoProfileResolverTest {
         )
 
         assertEquals(listOf("1280x720@30"), VideoProfileResolver.resolveMvpProfiles(camera).map { it.id })
+    }
+
+    @Test
+    fun `sixty fps requires both output duration and camera fps support`() {
+        val camera = descriptor(
+            outputs = listOf(
+                VideoOutputCapability(VideoSize(1280, 720), 60),
+                VideoOutputCapability(VideoSize(1920, 1080), 30),
+            ),
+            ranges = listOf(FpsRange(30, 60)),
+        )
+
+        assertEquals(
+            listOf("1280x720@30", "1280x720@60", "1920x1080@30"),
+            VideoProfileResolver.resolveMvpProfiles(camera).map { it.id },
+        )
     }
 
     private fun descriptor(

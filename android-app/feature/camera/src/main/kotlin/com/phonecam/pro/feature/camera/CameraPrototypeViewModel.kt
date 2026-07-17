@@ -16,6 +16,7 @@ import com.phonecam.pro.core.common.VideoProfile
 import com.phonecam.pro.core.common.VideoProfileResolver
 import com.phonecam.pro.core.media.AndroidCameraCatalog
 import com.phonecam.pro.core.media.CameraPreviewController
+import com.phonecam.pro.core.media.H264EncoderCapabilities
 import com.phonecam.pro.core.media.PreviewState
 import com.phonecam.pro.core.security.PairedComputer
 import com.phonecam.pro.core.security.PairedComputerStore
@@ -107,7 +108,7 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
             try {
                 val cameras = catalog.discover(probeOpenability = true)
                 val selected = chooseInitialCamera(cameras)
-                val profiles = selected?.let(VideoProfileResolver::resolveMvpProfiles).orEmpty()
+                val profiles = selected?.let(::supportedProfiles).orEmpty()
                 model.value = model.value.copy(
                     loading = false,
                     cameras = cameras,
@@ -136,10 +137,10 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
     fun selectCamera(cameraId: String) {
         val camera = model.value.cameras.firstOrNull { it.id == cameraId } ?: return
         if (camera.availability != CameraAvailability.AVAILABLE) return
-        val profiles = VideoProfileResolver.resolveMvpProfiles(camera)
+        val profiles = supportedProfiles(camera)
         if (profiles.isEmpty()) {
             model.value = model.value.copy(
-                errorMessage = "Bu kamera MVP için doğrulanmış 720p/1080p 30 FPS profili sunmuyor.",
+                errorMessage = "Bu kamera ve H.264 encoder için doğrulanmış 720p/1080p profili bulunamadı.",
             )
             return
         }
@@ -229,12 +230,13 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
             return
         }
         val fallback = model.value.availableProfiles
-            .filter { it.size.height < profile.size.height }
-            .maxByOrNull { it.size.pixels }
+            .filter { it != profile }
+            .filter { it.size.height <= profile.size.height && it.fps <= 30 }
+            .maxWithOrNull(compareBy<VideoProfile> { it.size.pixels }.thenBy { it.fps })
         val allowedCameraIds = model.value.cameras
             .filter { it.availability == CameraAvailability.AVAILABLE }
             .filter {
-                val profiles = VideoProfileResolver.resolveMvpProfiles(it)
+                val profiles = supportedProfiles(it)
                 profile in profiles && (fallback == null || fallback in profiles)
             }
             .map { it.id }
@@ -263,12 +265,14 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
             previewJob = viewModelScope.launch { previewController.stop() }
             return
         }
-        val maximumHeight = decision.maximumHeight ?: return
+        val maximumHeight = decision.maximumHeight ?: Int.MAX_VALUE
+        val maximumFps = decision.maximumFps ?: Int.MAX_VALUE
         val selected = model.value.selectedProfile ?: return
-        if (selected.size.height <= maximumHeight) return
+        if (selected.size.height <= maximumHeight && selected.fps <= maximumFps) return
         val safer = model.value.availableProfiles
             .filter { it.size.height <= maximumHeight }
-            .maxByOrNull { it.size.pixels }
+            .filter { it.fps <= maximumFps }
+            .maxWithOrNull(compareBy<VideoProfile> { it.size.pixels }.thenBy { it.fps })
             ?: return
         model.value = model.value.copy(selectedProfile = safer)
         startSelectedPreviewIfReady()
@@ -277,7 +281,7 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
     private fun chooseInitialCamera(cameras: List<CameraDescriptor>): CameraDescriptor? = cameras
         .asSequence()
         .filter { it.availability == CameraAvailability.AVAILABLE }
-        .filter { VideoProfileResolver.resolveMvpProfiles(it).isNotEmpty() }
+        .filter { supportedProfiles(it).isNotEmpty() }
         .sortedWith(
             compareBy<CameraDescriptor> {
                 when (it.facing) {
@@ -288,6 +292,9 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
             }.thenBy { it.id },
         )
         .firstOrNull()
+
+    private fun supportedProfiles(camera: CameraDescriptor): List<VideoProfile> =
+        VideoProfileResolver.resolveMvpProfiles(camera).filter(H264EncoderCapabilities::supports)
 
     override fun onCleared() {
         previewController.shutdown()

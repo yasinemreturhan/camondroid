@@ -10,6 +10,9 @@
 - **Faz 5 termal koruma:** bitrate/fallback, Critical grace ve safety stop tamam.
   Gerçek throttling/charging/hysteresis uzun testi açık.
 - **OBS geçici MVP:** localhost UDP Media Source tamam.
+- **v0.4 medya iyileştirmeleri:** decoder watchdog/otomatik keyframe,
+  capability-gated 60 FPS, Windows/OBS döndürme ve Camera2 torch kontrolü tamam;
+  fiziksel Android + Windows testi açık.
 
 ## Açık fazlar
 

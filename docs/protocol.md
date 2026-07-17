@@ -51,12 +51,17 @@ Ardından sıralı `video_nal` frame'leri ve iki saniyede bir telemetry gelir.
 Desktop'ın kontrol payload'ı:
 
 ```json
-{"version":1,"type":"switch_camera","cameraId":null,"bitrateKbps":null}
+{"version":1,"type":"switch_camera","cameraId":null,"bitrateKbps":null,"torchEnabled":null}
 ```
 
-MVP control türleri `switch_camera`, `request_keyframe`, `set_bitrate` ve
-`stop`tur. Null camera ID Android'in bir sonraki açılabilir direct ID'ye geçmesini
-ister. Kamera ID sayısal varsayılmaz.
+MVP control türleri `switch_camera`, `request_keyframe`, `set_bitrate`,
+`set_torch` ve `stop`tur. `set_torch` boolean `torchEnabled` taşır ve yalnız aktif
+Camera2 ID'si flash desteği bildiriyorsa uygulanır. Null camera ID Android'in bir
+sonraki açılabilir direct ID'ye geçmesini ister. Kamera ID sayısal varsayılmaz.
+
+Windows decoder kuyruğu örnek düşürürse veya video girdisi sürerken decode edilmiş
+kareler 0,9 saniye ilerlemezse `request_keyframe` otomatik gönderilir. Kurtarma
+isteği en az bir saniye aralıkla sınırlandırılır.
 
 Telemetry gerçek sıcaklık tahmini taşımaz:
 

@@ -10,12 +10,12 @@ PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisaya
 ## Hazır paketleri indirme
 
 Kaynak kod derlemeden denemek için
-[PhoneCam Pro v0.3.2 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.3.2-mvp)
+[PhoneCam Pro v0.4.0 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.4.0-mvp)
 açın. Release altındaki dosyaları doğrudan da indirebilirsiniz:
 
-- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.2-mvp/PhoneCam-Pro-Android-v0.3.2-mvp-debug.apk)
-- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.2-mvp/PhoneCam-Pro-Windows-x64-v0.3.2-mvp.zip)
-- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.2-mvp/SHA256SUMS.txt)
+- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/PhoneCam-Pro-Android-v0.4.0-mvp-debug.apk)
+- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/PhoneCam-Pro-Windows-x64-v0.4.0-mvp.zip)
+- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/SHA256SUMS.txt)
 
 Android'de APK'yı indirip açın ve yalnız kullandığınız tarayıcı/dosya yöneticisi
 için “Bilinmeyen uygulama yükleme” izni verin. Bu bir test APK'sıdır ve Android
@@ -28,8 +28,8 @@ olmadığı için SmartScreen uyarı gösterebilir; çalıştırmadan önce pake
 `SHA256SUMS.txt` ile doğrulayın.
 
 ```powershell
-Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.3.2-mvp.zip -Algorithm SHA256
-Get-FileHash .\PhoneCam-Pro-Android-v0.3.2-mvp-debug.apk -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.4.0-mvp.zip -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Android-v0.4.0-mvp-debug.apk -Algorithm SHA256
 ```
 
 > Bu MVP test yayını gerçek Windows sanal kamerası içermez. OBS'de
@@ -56,8 +56,11 @@ Get-FileHash .\PhoneCam-Pro-Android-v0.3.2-mvp-debug.apk -Algorithm SHA256
 
 - Camera2 ile doğrudan, mantıksal ve fiziksel lens keşfi
 - Gerçekten açılabilen kamera ID'lerini probe ederek doğrulama
-- Capability filtreli 1280×720 ve 1920×1080, 30 FPS profilleri
+- Capability filtreli 1280×720 ve 1920×1080, 30/60 FPS profilleri
 - Surface tabanlı donanımsal H.264 MediaCodec encoder
+- Decoder donması/kuyruk kaybı algılama ve otomatik keyframe kurtarması
+- Windows/OBS tarafında 0/90/180/270 derece görüntü döndürme
+- Destekleyen aktif Camera2 lensinde Windows'tan torch/flaş kontrolü
 - Kullanıcı başlatmalı camera foreground service ve kalıcı bildirim
 - Ekran kapandıktan sonra kontrollü yayın modeli
 - Thermal status/headroom, batarya ve şarj telemetrisi
@@ -271,7 +274,9 @@ büyüktür. FFmpeg ayrıca kurulmalı veya `ffmpeg/ffmpeg.exe` olarak eklenmeli
 5. Android uygulamasında `QR ile eşleştir` düğmesine dokunun.
 6. Windows ekranındaki QR kodu tarayın. Kod üç dakika geçerli ve tek kullanımlıdır.
 7. Android'de bilgisayar adı `Eşleşti` olarak görünmelidir.
-8. Kullanılacak kamerayı ve 720p veya 1080p profili seçin.
+8. Kullanılacak kamerayı ve 720p veya 1080p profili seçin. 60 FPS yalnız kamera
+   ile donanımsal encoder birlikte destekliyorsa gösterilir; ilk testte 30 FPS
+   kullanın.
 9. `Webcam'i başlat` düğmesine dokunun.
 10. Android foreground-service bildiriminin göründüğünü doğrulayın.
 11. Windows orta panelinde canlı görüntü ve sağ panelde batarya/termal telemetri
@@ -284,6 +289,12 @@ vermediği için ekranı fiziksel güç tuşuyla kapatın. Bildirim görünür k
 Kamera değiştirmek için Android kamera listesini veya Windows'taki `Kamera
 değiştir` düğmesini kullanabilirsiniz. Geçiş sırasında bağlantı yeniden kurulur
 ve son görüntü kısa süre korunabilir.
+
+Telefon yan tutulduğunda Windows'taki `90° saat yönünde çevir` düğmesine görüntü
+düzelene kadar basın; `Döndürmeyi sıfırla` ile 0 dereceye dönün. Bu dönüş OBS
+çıkışına da uygulanır. `Flaşı aç` yalnız aktif lens Camera2 üzerinden torch
+destekliyorsa çalışır; ön kamera gibi desteklenmeyen lenslerde açıklayıcı hata
+gösterilir.
 
 ## OBS Studio kurulumu
 
@@ -312,6 +323,9 @@ Device` listesinde görünen bir Windows sanal kamera değildir.
 - [ ] QR eşleştirme yalnız bir kez kabul ediliyor.
 - [ ] 720p30 Windows önizlemesi en az 5 dakika stabil çalışıyor.
 - [ ] 1080p30 desteklenen kamerada açılıyor.
+- [ ] Listeleniyorsa 720p60 ve 1080p60 gerçek kare sayacıyla stabil çalışıyor.
+- [ ] Windows'ta 90/180/270 derece dönüş hem önizlemeye hem OBS'ye uygulanıyor.
+- [ ] Torch destekli arka kamerada flaş aç/kapat çalışıyor; ön kamerada güvenli hata veriyor.
 - [ ] Ön ve arka kamera geçişinde iki uygulama da çökmüyor.
 - [ ] Android ekranı kapatıldığında yayın en az 5 dakika sürüyor.
 - [ ] Wi-Fi 10 saniye kapatılıp açıldığında akış otomatik geri geliyor.
@@ -344,8 +358,11 @@ secret'ı loglamayın.
 
 ### Windows önizlemesi siyah veya donmuş
 
-- `Keyframe iste` düğmesine basın.
+- Alt çubuktaki `decoder kuyruk kaybı` sayısını izleyin. Uygulama kayıp veya
+  decoder durması algıladığında otomatik keyframe ister.
+- Otomatik kurtarma yetmezse `Keyframe iste` düğmesine basın.
 - Önce 720p30 ile deneyin.
+- 60 FPS donuyorsa Wi-Fi/PC yükünü ayırmak için aynı lensi 30 FPS deneyin.
 - Android'de yayını durdurup yeniden başlatın.
 - Başka bir uygulamanın telefon kamerasını kullanmadığını kontrol edin.
 - Windows durum çubuğundaki decoder/bağlantı hatasını kaydedin.

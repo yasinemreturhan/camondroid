@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phonecam.local/schemas/control-envelope.v1.schema.json",
+  "title": "PhoneCam MVP control payload v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "type"],
+  "properties": {
+    "version": { "const": 1 },
+    "type": {
+      "type": "string",
+      "enum": ["switch_camera", "request_keyframe", "set_bitrate", "stop"]
+    },
+    "cameraId": { "type": ["string", "null"], "maxLength": 256 },
+    "bitrateKbps": { "type": ["integer", "null"], "minimum": 500, "maximum": 20000 }
+  }
+}

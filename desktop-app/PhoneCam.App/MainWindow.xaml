@@ -1,0 +1,69 @@
+<Window x:Class="PhoneCam.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PhoneCam Pro" Width="1320" Height="820" MinWidth="1040" MinHeight="680"
+        Background="#0D1117" Foreground="#ECF2F8">
+  <Grid Margin="12">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="260" />
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="290" />
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="48" />
+    </Grid.RowDefinitions>
+
+    <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}" CornerRadius="10" Padding="16" Margin="0,0,10,0">
+      <StackPanel>
+        <TextBlock Text="TELEFONLAR" FontWeight="SemiBold" Foreground="#8FA4BC" />
+        <TextBlock x:Name="ConnectionText" Text="Telefon bekleniyor" FontSize="18" Margin="0,12,0,4" TextWrapping="Wrap" />
+        <TextBlock x:Name="PhoneText" Text="Henüz bağlı cihaz yok" Foreground="#AFC0D0" TextWrapping="Wrap" />
+        <Separator Margin="0,16" Background="#394657" />
+        <TextBlock Text="Yeni telefon ekle" FontWeight="SemiBold" />
+        <Border Background="White" Padding="8" Margin="0,10" HorizontalAlignment="Left">
+          <Image x:Name="PairingQrImage" Width="190" Height="190" Stretch="Uniform" />
+        </Border>
+        <TextBlock x:Name="PairingText" Foreground="#AFC0D0" TextWrapping="Wrap" />
+        <Button Content="Yeni eşleştirme kodu" Click="NewPairingCode_Click" />
+        <TextBlock Text="QR yalnızca 3 dakika ve tek bağlantı için geçerlidir." Foreground="#7F93A8" FontSize="12" TextWrapping="Wrap" Margin="4,8" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Column="1" Background="#05070A" CornerRadius="10" Margin="0,0,10,0">
+      <Grid>
+        <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel x:Name="WaitingPanel" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Text="PhoneCam Pro" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock x:Name="PreviewStatusText" Text="Telefon bekleniyor" Foreground="#8FA4BC" FontSize="17" Margin="0,8" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Column="2" Background="{StaticResource SurfaceBrush}" CornerRadius="10" Padding="16">
+      <StackPanel>
+        <TextBlock Text="YAYIN KONTROLLERİ" FontWeight="SemiBold" Foreground="#8FA4BC" />
+        <Button Content="Kamera değiştir" Click="SwitchCamera_Click" Margin="0,14,0,4" />
+        <Button Content="Keyframe iste" Click="RequestKeyframe_Click" Margin="0,4" />
+        <Button Content="Yayını durdur" Click="StopStream_Click" Background="#B33A48" Margin="0,4" />
+        <Separator Margin="0,16" Background="#394657" />
+        <TextBlock Text="AKIŞ" FontWeight="SemiBold" Foreground="#8FA4BC" />
+        <TextBlock x:Name="VideoText" Text="Video yapılandırması bekleniyor" Margin="0,10,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="TelemetryText" Text="Telemetri bekleniyor" Foreground="#AFC0D0" Margin="0,8" TextWrapping="Wrap" />
+        <Separator Margin="0,16" Background="#394657" />
+        <TextBlock Text="OBS MVP ÇIKIŞI" FontWeight="SemiBold" Foreground="#8FA4BC" />
+        <TextBox x:Name="ObsUrlText" IsReadOnly="True" Margin="0,10,0,6" Padding="6" />
+        <TextBlock Text="OBS'de Medya Kaynağı ekleyin; Yerel Dosya'yı kapatıp bu adresi Girdi alanına yazın." TextWrapping="Wrap" Foreground="#AFC0D0" />
+        <TextBlock x:Name="ObsStatusText" Margin="0,8" Foreground="#7F93A8" />
+        <TextBlock Text="Not: Gerçek sistem sanal kamerası bu geçici OBS çıkışından ayrıdır ve henüz etkin değildir." TextWrapping="Wrap" Foreground="#E6AE55" Margin="0,12" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Row="1" Grid.ColumnSpan="3" Background="#121821" CornerRadius="8" Margin="0,10,0,0" Padding="12,0">
+      <DockPanel LastChildFill="True">
+        <TextBlock x:Name="StatusText" Text="Alıcı başlatılıyor…" VerticalAlignment="Center" />
+        <TextBlock x:Name="FrameText" Text="0 kare" VerticalAlignment="Center" HorizontalAlignment="Right" DockPanel.Dock="Right" Foreground="#8FA4BC" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

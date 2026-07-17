@@ -1,0 +1,432 @@
+# PhoneCam Pro
+
+PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisayara
+şifreli H.264 kaynak olarak aktaran modüler bir monorepodur.
+
+> **Proje durumu:** Bu depo çalışan bir MVP doğrulama adayıdır; imzalı son kullanıcı
+> ürünü değildir. Windows sistem sanal kamerası henüz yoktur. OBS entegrasyonu
+> localhost Media Source üzerinden çalışır.
+
+## İçindekiler
+
+- [Çalışan özellikler](#çalışan-özellikler)
+- [Sistem gereksinimleri](#sistem-gereksinimleri)
+- [Depoyu indirme](#depoyu-indirme)
+- [Android uygulamasını kurma](#android-uygulamasını-kurma)
+- [Windows uygulamasını kurma](#windows-uygulamasını-kurma)
+- [İlk eşleştirme ve yayın](#ilk-eşleştirme-ve-yayın)
+- [OBS Studio kurulumu](#obs-studio-kurulumu)
+- [Test kontrol listesi](#test-kontrol-listesi)
+- [Sorun giderme](#sorun-giderme)
+- [Güvenlik ve veri saklama](#güvenlik-ve-veri-saklama)
+- [Geliştirici komutları](#geliştirici-komutları)
+- [Bilinen sınırlamalar](#bilinen-sınırlamalar)
+
+## Çalışan özellikler
+
+- Camera2 ile doğrudan, mantıksal ve fiziksel lens keşfi
+- Gerçekten açılabilen kamera ID'lerini probe ederek doğrulama
+- Capability filtreli 1280×720 ve 1920×1080, 30 FPS profilleri
+- Surface tabanlı donanımsal H.264 MediaCodec encoder
+- Kullanıcı başlatmalı camera foreground service ve kalıcı bildirim
+- Ekran kapandıktan sonra kontrollü yayın modeli
+- Thermal status/headroom, batarya ve şarj telemetrisi
+- Bitrate/çözünürlük düşürme, Critical grace ve Emergency güvenli durdurma
+- QR ile tek kullanımlık eşleştirme ve sertifika sabitlemeli TLS 1.2/1.3
+- Android Keystore ve Windows DPAPI korumalı eşleştirme kaydı
+- 1/2/5/10/30 saniyelik otomatik yeniden bağlantı
+- .NET 8 WPF Windows önizlemesi ve telemetri paneli
+- OBS için `udp://127.0.0.1:5600` yerel MPEG-TS Media Source çıkışı
+
+## Sistem gereksinimleri
+
+### Android telefon
+
+- Android 10 / API 29 veya üzeri
+- Camera2 destekli en az bir kamera
+- Aynı yerel ağa bağlanabilen Wi-Fi
+- İlk kurulum için yaklaşık 100 MB boş alan
+
+Android Studio ile build alınacaksa:
+
+- [Android Studio](https://developer.android.com/studio/install)
+- JDK 17
+- Android SDK Platform 35
+- Android SDK Build Tools 35.x
+- Android SDK Platform Tools (`adb`, yalnız kurulum/test için)
+
+Android Studio Setup Wizard gerekli SDK bileşenlerini kurabilir. Uygulamanın
+normal Wi-Fi yayını ADB veya geliştirici seçeneklerine bağlı değildir.
+
+### Windows bilgisayar
+
+- Windows 10 veya Windows 11, x64
+- Git
+- [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
+- [FFmpeg](https://ffmpeg.org/download.html)
+- OBS kullanılacaksa [OBS Studio](https://obsproject.com/download)
+
+Depo .NET SDK `8.0.422` feature bandını kullanır ve daha yeni uyumlu 8.0 patch
+sürümüne izin verir. Yalnız yayımlanmış Windows paketini çalıştıracaksanız SDK
+yerine .NET 8 Desktop Runtime yeterlidir.
+
+## Depoyu indirme
+
+PowerShell veya Terminal açın:
+
+```powershell
+git clone https://github.com/yasinemreturhan/camondroid.git
+cd camondroid
+```
+
+Mevcut kopyayı güncellemek için:
+
+```powershell
+git pull --ff-only
+```
+
+## Android uygulamasını kurma
+
+### Yöntem A — Android Studio
+
+1. Android Studio'yu açın.
+2. `Open` seçip deponun `android-app` klasörünü açın.
+3. Gradle Sync işleminin bitmesini bekleyin.
+4. SDK Manager içinde Android SDK Platform 35 ve Build Tools 35'in kurulu olduğunu
+   doğrulayın.
+5. Telefonu USB ile bağlayın ve Android geliştirici seçeneklerinde `USB debugging`
+   özelliğini yalnız kurulum için açın.
+6. Android Studio cihaz listesinden telefonu seçip `Run app` çalıştırın.
+
+### Yöntem B — Komut satırıyla APK üretme
+
+Windows PowerShell:
+
+```powershell
+cd android-app
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+.\gradlew.bat test lint assembleDebug
+```
+
+Linux/macOS:
+
+```bash
+cd android-app
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME="$HOME/Android/Sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+./gradlew test lint assembleDebug
+```
+
+Başarılı build sonunda APK burada oluşur:
+
+```text
+android-app/app/build/outputs/apk/debug/app-debug.apk
+```
+
+ADB ile yükleme:
+
+```powershell
+adb devices
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+ADB kullanmak istemiyorsanız APK'yı telefona kopyalayıp dosya yöneticisinden
+açabilirsiniz. Android ilgili dosya yöneticisi için “bilinmeyen uygulama yükleme”
+izni isteyebilir. Test bittikten sonra bu izni tekrar kapatabilirsiniz.
+
+### Android ilk açılışı
+
+1. PhoneCam Pro'yu açın.
+2. Kamera iznini verin.
+3. Android 13+ cihazlarda yayın bildirimi için bildirim iznini verin.
+4. Kamera taramasının bitmesini bekleyin.
+5. Listede yalnız `AVAILABLE` görünen ve doğrulanmış profili bulunan kameraları
+   seçin.
+
+Mikrofon izni istenmez; mevcut MVP video-only'dir.
+
+## Windows uygulamasını kurma
+
+### 1. .NET kurulumunu doğrulama
+
+```powershell
+dotnet --info
+```
+
+Çıktıda .NET SDK 8.0.x görünmelidir.
+
+### 2. FFmpeg kurulumu
+
+FFmpeg Windows build'ini indirin ve aşağıdaki seçeneklerden birini uygulayın:
+
+**Seçenek A — PATH:** `ffmpeg.exe` bulunan `bin` klasörünü kullanıcı `PATH`
+değişkenine ekleyin. Yeni PowerShell açıp doğrulayın:
+
+```powershell
+ffmpeg -version
+```
+
+**Seçenek B — uygulamayla birlikte:** Windows uygulamasının yanında şu dizini
+oluşturun:
+
+```text
+ffmpeg/ffmpeg.exe
+```
+
+Kaynak koddan Debug çalıştırmada tam konum:
+
+```text
+desktop-app/PhoneCam.App/bin/Debug/net8.0-windows/ffmpeg/ffmpeg.exe
+```
+
+FFmpeg binary'si lisans nedeniyle bu depoda paketlenmez. Kullandığınız build'in
+LGPL/GPL seçeneklerini kendi dağıtımınız için inceleyin.
+
+### 3. Windows çözümünü build etme
+
+Depo kökünden:
+
+```powershell
+cd desktop-app
+dotnet restore PhoneCam.Pro.sln
+dotnet build PhoneCam.Pro.sln -c Debug
+dotnet test PhoneCam.Pro.sln -c Debug --no-build
+```
+
+### 4. Windows uygulamasını çalıştırma
+
+```powershell
+dotnet run --project PhoneCam.App\PhoneCam.App.csproj -c Debug
+```
+
+Alternatif olarak build çıktısındaki `PhoneCam.Pro.exe` dosyasını açın:
+
+```text
+desktop-app/PhoneCam.App/bin/Debug/net8.0-windows/PhoneCam.Pro.exe
+```
+
+İlk açılışta Windows Defender Firewall sorarsa yalnız `Private networks` için
+izin verin. Uygulama telefon bağlantısı için TCP `45820` portunu dinler. Public
+network erişimi gerekli değildir.
+
+### Release klasörü üretme
+
+Framework-dependent Windows x64 paketi:
+
+```powershell
+dotnet publish PhoneCam.App\PhoneCam.App.csproj `
+  -c Release `
+  -r win-x64 `
+  --self-contained false `
+  -o ..\artifacts\phonecam-pro-win-x64
+```
+
+Hedef bilgisayarda .NET Runtime kurmak istemiyorsanız `--self-contained true`
+kullanabilirsiniz; çıktı boyutu belirgin biçimde büyür. Her iki durumda da
+FFmpeg ayrıca kurulmalı veya `ffmpeg/ffmpeg.exe` olarak eklenmelidir.
+
+## İlk eşleştirme ve yayın
+
+1. Telefon ve bilgisayarı aynı Wi-Fi ağına bağlayın.
+2. VPN'i geçici olarak kapatın. Guest Wi-Fi/client isolation kullanılan ağlarda
+   cihazlar birbirini göremeyebilir.
+3. Windows'ta PhoneCam Pro'yu başlatın.
+4. Sol panelde QR kod ve bilgisayarın yerel IP adresi görünür.
+5. Android uygulamasında `QR ile eşleştir` düğmesine dokunun.
+6. Windows ekranındaki QR kodu tarayın. Kod üç dakika geçerli ve tek kullanımlıdır.
+7. Android'de bilgisayar adı `Eşleşti` olarak görünmelidir.
+8. Kullanılacak kamerayı ve 720p veya 1080p profili seçin.
+9. `Webcam'i başlat` düğmesine dokunun.
+10. Android foreground-service bildiriminin göründüğünü doğrulayın.
+11. Windows orta panelinde canlı görüntü ve sağ panelde batarya/termal telemetri
+    görünmelidir.
+
+Yayın başladıktan sonra Android'deki `Ekranı kapat` düğmesi güvenli kullanım
+bilgisini gösterir. Android uygulamaların ekranı doğrudan kilitlemesine izin
+vermediği için ekranı fiziksel güç tuşuyla kapatın. Bildirim görünür kalır.
+
+Kamera değiştirmek için Android kamera listesini veya Windows'taki `Kamera
+değiştir` düğmesini kullanabilirsiniz. Geçiş sırasında bağlantı yeniden kurulur
+ve son görüntü kısa süre korunabilir.
+
+## OBS Studio kurulumu
+
+1. Önce PhoneCam Windows önizlemesinde görüntünün geldiğini doğrulayın.
+2. OBS Studio'yu açın.
+3. `Sources / Kaynaklar` alanında `+` düğmesine basın.
+4. `Media Source / Medya Kaynağı` seçin.
+5. Yeni kaynağa örneğin `PhoneCam Pro` adını verin.
+6. `Local File / Yerel Dosya` seçimini kapatın.
+7. `Input / Girdi` alanına şunu yazın:
+
+   ```text
+   udp://127.0.0.1:5600
+   ```
+
+8. Ayarları onaylayın. Gerekirse Windows uygulamasında `Keyframe iste` düğmesine
+   basın.
+
+Bu yöntem yalnız aynı bilgisayardaki OBS'ye görüntü verir. Henüz `Video Capture
+Device` listesinde görünen bir Windows sanal kamera değildir.
+
+## Test kontrol listesi
+
+İlk fiziksel testte sırayla ilerleyin:
+
+- [ ] QR eşleştirme yalnız bir kez kabul ediliyor.
+- [ ] 720p30 Windows önizlemesi en az 5 dakika stabil çalışıyor.
+- [ ] 1080p30 desteklenen kamerada açılıyor.
+- [ ] Ön ve arka kamera geçişinde iki uygulama da çökmüyor.
+- [ ] Android ekranı kapatıldığında yayın en az 5 dakika sürüyor.
+- [ ] Wi-Fi 10 saniye kapatılıp açıldığında akış otomatik geri geliyor.
+- [ ] Android bildiriminin `Durdur` ve `Kamera değiştir` eylemleri çalışıyor.
+- [ ] OBS Media Source görüntüyü alıyor.
+- [ ] Windows telemetrisinde batarya, şarj ve termal durum güncelleniyor.
+- [ ] Telefon ısındığında bitrate/kalite düşüyor; Emergency durumunda yayın duruyor.
+
+Test sonucu verirken telefon modeli, Android sürümü, Windows sürümü, seçilen
+kamera/profil, Wi-Fi tipi ve hata mesajını kaydedin. Ham video veya pairing
+secret'ı loglamayın.
+
+## Sorun giderme
+
+### QR taranıyor fakat eşleşme olmuyor
+
+- QR üç dakikadan eskiyse Windows'ta `Yeni eşleştirme kodu` oluşturun.
+- Telefon ve bilgisayarın aynı alt ağda olduğunu kontrol edin.
+- VPN, Hyper-V, Docker veya sanal ağ adaptörlerini geçici kapatın; QR'da yanlış
+  adaptör IP'si seçilmiş olabilir.
+- Windows Firewall'da PhoneCam Pro'ya Private Network izni verin.
+- Router'da AP/client isolation veya guest network kullanmayın.
+
+### “FFmpeg bulunamadı” hatası
+
+- `ffmpeg -version` komutunu yeni bir PowerShell penceresinde çalıştırın.
+- PATH kullanmıyorsanız `ffmpeg.exe` dosyasını uygulamanın yanındaki
+  `ffmpeg/ffmpeg.exe` konumuna yerleştirin.
+- Uygulamayı FFmpeg kurulumundan sonra yeniden başlatın.
+
+### Windows önizlemesi siyah veya donmuş
+
+- `Keyframe iste` düğmesine basın.
+- Önce 720p30 ile deneyin.
+- Android'de yayını durdurup yeniden başlatın.
+- Başka bir uygulamanın telefon kamerasını kullanmadığını kontrol edin.
+- Windows durum çubuğundaki decoder/bağlantı hatasını kaydedin.
+
+### Ekran kapanınca yayın duruyor
+
+- Foreground-service bildiriminin yayın başlamadan önce göründüğünü doğrulayın.
+- Telefon üreticisinin pil ayarlarında yalnız PhoneCam Pro için arka plan
+  kısıtlamasını gözden geçirin; tüm sistem optimizasyonlarını kapatmayın.
+- Xiaomi/HyperOS, Oppo, Vivo ve bazı Samsung sürümleri ek OEM testi gerektirir.
+
+### Telefon aşırı ısınma nedeniyle durdu
+
+Bu beklenen güvenlik davranışıdır. Telefonu serinletin, mümkünse şarjdan çıkarın
+ve kullanıcı olarak yeniden başlatın. Termal koruma tamamen kapatılamaz.
+
+### Eşleştirmeyi sıfırlama
+
+Android uygulamasında `Eşleşmeyi sil` seçin. Windows pairing kaydını da tamamen
+sıfırlamak gerekirse uygulamayı kapatıp şu klasörü silin:
+
+```text
+%LOCALAPPDATA%\PhoneCam Pro
+```
+
+Desktop TLS sertifikasını da kaldırmak için `certmgr.msc` açıp `Personal >
+Certificates` altında `PhoneCam Pro Local Receiver` sertifikasını silin. Sonraki
+açılışta yeni identity ve QR oluşturulur.
+
+## Güvenlik ve veri saklama
+
+- QR secret kısa ömürlü ve tek kullanımlıdır.
+- Telefon desktop TLS sertifikasını SHA-256 fingerprint ile sabitler.
+- Android pairing token'ı Android Keystore destekli AES-GCM ile şifrelenir.
+- Windows plaintext token yerine SHA-256 hash saklar; dosya DPAPI CurrentUser ile
+  korunur.
+- Video, token, QR secret, private key ve ağ parolası loglanmaz.
+- İnternet relay ve bulut hesabı yoktur; trafik varsayılan olarak yerel ağdadır.
+- Android uygulaması kaldırıldığında uygulama verisi ve Keystore anahtarı silinir.
+
+Ayrıntılı model: [docs/security-model.md](docs/security-model.md).
+
+## Geliştirici komutları
+
+Android tam doğrulama:
+
+```bash
+cd android-app
+./gradlew test lint assembleDebug
+```
+
+Windows tam doğrulama:
+
+```powershell
+cd desktop-app
+dotnet restore PhoneCam.Pro.sln
+dotnet build PhoneCam.Pro.sln -c Debug
+dotnet test PhoneCam.Pro.sln -c Debug --no-build
+```
+
+Android application ID `android-app/gradle.properties` içindeki
+`phonecam.applicationId` ile; Windows assembly adı `PhoneCamAssemblyName` MSBuild
+property'siyle değiştirilebilir.
+
+## Depo yapısı
+
+```text
+android-app/
+  app/                                  Android composition root
+  core/common/                          domain modelleri ve thermal policy
+  core/media/                           Camera2 ve MediaCodec
+  core/network/                         PCP1 framing ve pinned TLS
+  core/security/                        Android Keystore pairing kaydı
+  core/telemetry/                       power/battery adapter'ı
+  feature/camera/                       Compose UI
+  service/camera-foreground-service/    yayın orchestration
+
+desktop-app/
+  PhoneCam.App/                         WPF uygulaması
+  PhoneCam.Core/                        protocol modelleri
+  PhoneCam.Network/                     TLS receiver ve pairing
+  PhoneCam.Media/                       FFmpeg decode/OBS relay
+  PhoneCam.Security/                    certificate/DPAPI
+  PhoneCam.Obs/                         OBS MVP adapter bilgisi
+  PhoneCam.Tests/                       xUnit testleri
+
+protocol/                               şema ve test vektörleri
+docs/                                   mimari ve ürün belgeleri
+```
+
+## Bilinen sınırlamalar
+
+- mDNS cihaz listesi henüz yoktur; ilk bağlantı QR endpoint'iyle yapılır.
+- MVP transport TLS/TCP'dir; WebRTC jitter/NACK/congestion control henüz yoktur.
+- FFmpeg zorunlu harici runtime dependency'dir.
+- Gerçek Windows Media Foundation sanal kamerası implement edilmedi.
+- Ses/Opus, USB, manuel kontroller, installer/signing ve otomatik güncelleme yoktur.
+- Gecikme ve uzun kullanım hedefleri fiziksel cihaz matrisiyle doğrulanmamıştır.
+
+Tam liste: [docs/known-limitations.md](docs/known-limitations.md).
+
+## Belgeler
+
+- [Teknik keşif](docs/technical-discovery.md)
+- [Mimari](docs/architecture.md)
+- [PCP1 protokolü](docs/protocol.md)
+- [Termal koruma](docs/thermal-protection.md)
+- [Windows sanal kamera planı](docs/virtual-camera.md)
+- [OBS entegrasyonu](docs/obs-integration.md)
+- [Test stratejisi](docs/testing-strategy.md)
+- [Faz 3–5 MVP raporu](docs/reports/phase-3-5-mvp.md)
+
+## Lisans
+
+Proje ana dağıtım lisansı henüz seçilmedi. AndroidX/Kotlin/QRCoder ve FFmpeg
+lisans bildirimleri, codec/patent incelemesi, SBOM ve signing tamamlanmadan public
+release üretilmemelidir.

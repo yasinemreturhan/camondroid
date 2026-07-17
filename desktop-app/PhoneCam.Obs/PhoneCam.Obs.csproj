@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\PhoneCam.Media\PhoneCam.Media.csproj" />
+  </ItemGroup>
+</Project>

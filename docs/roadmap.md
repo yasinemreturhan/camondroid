@@ -1,0 +1,37 @@
+# Yol haritası ve durum
+
+## Tamamlanan otomasyon kapsamı
+
+- **Faz 1 belge keşfi:** tamam; fiziksel spike kapıları açık.
+- **Faz 2 Android kamera prototipi:** kod/build/unit/lint tamam.
+- **Faz 3 dikey Wi-Fi önizleme:** QR pairing, pinned TLS, H.264, WPF preview,
+  telemetry ve reconnect tamam. mDNS ve WebRTC üretim transport'u açık.
+- **Faz 4 foreground service:** kod ve lint tamam. Screen-off/OEM fiziksel testi açık.
+- **Faz 5 termal koruma:** bitrate/fallback, Critical grace ve safety stop tamam.
+  Gerçek throttling/charging/hysteresis uzun testi açık.
+- **OBS geçici MVP:** localhost UDP Media Source tamam.
+
+## Açık fazlar
+
+### Faz 3 üretim kapıları
+
+- mDNS discovery ve bulunan cihaz listesi
+- Kayıplı Wi-Fi ölçümü; gerekirse WebRTC RTP/DataChannel adapter'ı
+- Native Windows decoder/D3D11 optimizasyonu
+
+### Faz 6 — Windows sanal kamera
+
+C++/WinRT custom Media Foundation source, `MFCreateVirtualCamera`, NV12 frame hub,
+status placeholder, current-user registration ve OBS/Zoom/Teams/Discord testleri.
+
+### Faz 7 — USB
+
+Önce USB tethering üzerinde aynı güvenli transport; AOA spike, reconnect ve
+şarj kaynaklı thermal policy.
+
+### Faz 8–10
+
+OBS WebSocket/plugin; capability-gated focus/ISO/shutter/WB/OIS/EIS; ses/Opus;
+diagnostics; APK/AAB/Windows installer, signing/update, SBOM ve gizlilik politikası.
+
+Hiçbir açık faz, klasör veya README bulunduğu için tamamlanmış sayılmaz.

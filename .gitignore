@@ -1,0 +1,16 @@
+.idea/
+.gradle/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.pfx
+*.snk
+*.user
+*.suo
+.vs/
+bin/
+obj/
+artifacts/
+diagnostics/

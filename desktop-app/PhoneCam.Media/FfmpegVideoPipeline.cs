@@ -11,19 +11,28 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
 {
     public const string DefaultObsMediaSource = "udp://127.0.0.1:5600";
     private readonly VideoConfig _config;
-    private readonly Channel<byte[]> _input = Channel.CreateBounded<byte[]>(
+    private readonly Channel<byte[]> _decoderInput = CreateInputChannel();
+    private readonly Channel<byte[]> _relayInput = CreateInputChannel();
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Process _decoder;
+    private readonly Process _relay;
+    private readonly Task _decoderFeedTask;
+    private readonly Task _relayFeedTask;
+    private readonly Task _decodeTask;
+    private readonly Task _decoderErrorTask;
+    private readonly Task _relayErrorTask;
+    private volatile bool _relayAvailable = true;
+    private string? _decoderDiagnostic;
+    private string? _relayDiagnostic;
+    private long _decodedSequence;
+
+    private static Channel<byte[]> CreateInputChannel() => Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(8)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = false,
         });
-    private readonly CancellationTokenSource _lifetime = new();
-    private readonly Process _decoder;
-    private readonly Process _relay;
-    private readonly Task _feedTask;
-    private readonly Task _decodeTask;
-    private long _decodedSequence;
 
     public FfmpegVideoPipeline(VideoConfig config, string? ffmpegPath = null, string? obsMediaSource = null)
     {
@@ -35,35 +44,46 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         var executable = FfmpegLocator.Resolve(ffmpegPath);
         _decoder = StartDecoder(executable);
         _relay = StartRelay(executable, obsMediaSource ?? DefaultObsMediaSource);
-        _feedTask = FeedAsync(_lifetime.Token);
+        _decoderFeedTask = FeedAsync(_decoder, _decoderInput.Reader, required: true, _lifetime.Token);
+        _relayFeedTask = FeedAsync(_relay, _relayInput.Reader, required: false, _lifetime.Token);
         _decodeTask = DecodeAsync(_lifetime.Token);
-        _ = DrainErrorsAsync(_decoder, _lifetime.Token);
-        _ = DrainErrorsAsync(_relay, _lifetime.Token);
+        _decoderErrorTask = DrainErrorsAsync(_decoder, line => _decoderDiagnostic = line, _lifetime.Token);
+        _relayErrorTask = DrainErrorsAsync(_relay, line => _relayDiagnostic = line, _lifetime.Token);
     }
 
     public event Action<DecodedVideoFrame>? FrameDecoded;
     public event Action<Exception>? PipelineError;
+    public event Action<string>? PipelineWarning;
 
-    public bool TryWrite(ReadOnlySpan<byte> annexB) => !_lifetime.IsCancellationRequested && _input.Writer.TryWrite(annexB.ToArray());
+    public bool TryWrite(ReadOnlySpan<byte> annexB)
+    {
+        if (_lifetime.IsCancellationRequested) return false;
+        var sample = annexB.ToArray();
+        var decoderAccepted = _decoderInput.Writer.TryWrite(sample);
+        if (_relayAvailable) _relayInput.Writer.TryWrite(sample);
+        return decoderAccepted;
+    }
 
     private Process StartDecoder(string executable)
     {
         var arguments = new[]
         {
-            "-hide_banner", "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
-            "-analyzeduration", "0", "-probesize", "32", "-f", "h264", "-i", "pipe:0",
-            "-an", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1",
+            "-hide_banner", "-loglevel", "warning", "-fflags", "+nobuffer+genpts", "-flags", "low_delay",
+            "-analyzeduration", "100000", "-probesize", "32768", "-r", _config.Fps.ToString(),
+            "-f", "h264", "-i", "pipe:0", "-an", "-fps_mode", "passthrough",
+            "-flush_packets", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1",
         };
         return StartProcess(executable, arguments, redirectOutput: true);
     }
 
-    private static Process StartRelay(string executable, string output)
+    private Process StartRelay(string executable, string output)
     {
         var arguments = new[]
         {
-            "-hide_banner", "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
-            "-analyzeduration", "0", "-probesize", "32", "-f", "h264", "-i", "pipe:0",
-            "-an", "-c:v", "copy", "-f", "mpegts", output + "?pkt_size=1316",
+            "-hide_banner", "-loglevel", "warning", "-fflags", "+nobuffer+genpts", "-flags", "low_delay",
+            "-analyzeduration", "100000", "-probesize", "32768", "-r", _config.Fps.ToString(),
+            "-f", "h264", "-i", "pipe:0", "-an", "-c:v", "copy", "-flush_packets", "1",
+            "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", output + "?pkt_size=1316",
         };
         return StartProcess(executable, arguments, redirectOutput: false);
     }
@@ -84,20 +104,38 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         return process;
     }
 
-    private async Task FeedAsync(CancellationToken cancellationToken)
+    private async Task FeedAsync(
+        Process process,
+        ChannelReader<byte[]> input,
+        bool required,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await foreach (var nal in _input.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var nal in input.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                await _decoder.StandardInput.BaseStream.WriteAsync(nal, cancellationToken).ConfigureAwait(false);
-                await _relay.StandardInput.BaseStream.WriteAsync(nal, cancellationToken).ConfigureAwait(false);
-                await _decoder.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                await _relay.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.WriteAsync(nal, cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception exception) { PipelineError?.Invoke(exception); }
+        catch (Exception exception)
+        {
+            var component = required ? "FFmpeg decoder" : "OBS relay";
+            var diagnostic = required ? _decoderDiagnostic : _relayDiagnostic;
+            var message = string.IsNullOrWhiteSpace(diagnostic)
+                ? $"{component} input pipe closed."
+                : $"{component} input pipe closed: {diagnostic}";
+            if (required)
+            {
+                PipelineError?.Invoke(new IOException(message, exception));
+            }
+            else
+            {
+                _relayAvailable = false;
+                PipelineWarning?.Invoke(message + " Windows preview will continue.");
+            }
+        }
     }
 
     private async Task DecodeAsync(CancellationToken cancellationToken)
@@ -121,25 +159,41 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         catch (Exception exception) { PipelineError?.Invoke(exception); }
     }
 
-    private static async Task DrainErrorsAsync(Process process, CancellationToken cancellationToken)
+    private static async Task DrainErrorsAsync(
+        Process process,
+        Action<string> onDiagnostic,
+        CancellationToken cancellationToken)
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested && !process.HasExited)
-                _ = await process.StandardError.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var line = await process.StandardError.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null) break;
+                if (!string.IsNullOrWhiteSpace(line)) onDiagnostic(line);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
     public async ValueTask DisposeAsync()
     {
-        _input.Writer.TryComplete();
+        _decoderInput.Writer.TryComplete();
+        _relayInput.Writer.TryComplete();
         _lifetime.Cancel();
         TryCloseInput(_decoder);
         TryCloseInput(_relay);
         TryStop(_decoder);
         TryStop(_relay);
-        try { await Task.WhenAll(_feedTask, _decodeTask).ConfigureAwait(false); }
+        try
+        {
+            await Task.WhenAll(
+                _decoderFeedTask,
+                _relayFeedTask,
+                _decodeTask,
+                _decoderErrorTask,
+                _relayErrorTask).ConfigureAwait(false);
+        }
         catch (OperationCanceledException) { }
         _decoder.Dispose();
         _relay.Dispose();

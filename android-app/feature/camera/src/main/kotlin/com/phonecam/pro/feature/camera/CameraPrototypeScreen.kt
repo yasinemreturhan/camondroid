@@ -203,6 +203,9 @@ private fun CameraPrototypeScreen(
             PreviewCard(
                 state.previewState,
                 state.selectedProfile,
+                streaming = state.streamingServiceState is StreamingServiceState.Connecting ||
+                    state.streamingServiceState is StreamingServiceState.Streaming ||
+                    state.streamingServiceState is StreamingServiceState.Reconnecting,
                 onSurfaceAvailable,
                 onSurfaceDestroyed,
             )
@@ -302,40 +305,56 @@ private fun PairingAndStreamingCard(
 private fun PreviewCard(
     previewState: PreviewState,
     profile: VideoProfile?,
+    streaming: Boolean,
     onSurfaceAvailable: (SurfaceTexture) -> Unit,
     onSurfaceDestroyed: (SurfaceTexture) -> Unit,
 ) {
     Card {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(previewState.displayText(), style = MaterialTheme.typography.titleMedium)
-            AndroidView(
-                modifier = Modifier
+            Text(
+                if (streaming) "Yayın PC'ye gönderiliyor" else previewState.displayText(),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            val previewModifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(profile?.let { it.size.width.toFloat() / it.size.height } ?: (16f / 9f))
-                    .background(Color.Black, RoundedCornerShape(8.dp)),
-                factory = { context ->
-                    TextureView(context).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                                onSurfaceAvailable(texture)
+                    .background(Color.Black, RoundedCornerShape(8.dp))
+            if (streaming) {
+                Box(previewModifier, contentAlignment = Alignment.Center) {
+                    Text(
+                        "Yerel önizleme MVP yayın oturumu sırasında duraklatılır. " +
+                            "Canlı görüntüyü Windows uygulamasından izleyin.",
+                        modifier = Modifier.padding(24.dp),
+                        color = Color.White,
+                    )
+                }
+            } else {
+                AndroidView(
+                    modifier = previewModifier,
+                    factory = { context ->
+                        TextureView(context).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                                    onSurfaceAvailable(texture)
+                                }
+
+                                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+
+                                override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                                    onSurfaceDestroyed(texture)
+                                    return true
+                                }
+
+                                override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
                             }
-
-                            override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-
-                            override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                                onSurfaceDestroyed(texture)
-                                return true
-                            }
-
-                            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
     }
 }

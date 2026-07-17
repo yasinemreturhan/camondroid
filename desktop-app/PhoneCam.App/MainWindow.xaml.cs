@@ -76,7 +76,8 @@ public partial class MainWindow : Window
             PreviewImage.Source = _previewBitmap;
             _videoPipeline = new FfmpegVideoPipeline(config);
             _videoPipeline.FrameDecoded += frame => OnUi(() => RenderFrame(frame));
-            _videoPipeline.PipelineError += exception => OnUi(() => StatusText.Text = $"Video hatası: {FriendlyError(exception)}");
+            _videoPipeline.PipelineError += exception => OnUi(() => StatusText.Text = $"Video hatası: {exception.Message}");
+            _videoPipeline.PipelineWarning += warning => OnUi(() => ObsStatusText.Text = warning);
             VideoText.Text = $"{config.Width}×{config.Height} · {config.Fps} FPS\nH.264 · {config.BitrateKbps:N0} kbps";
             WaitingPanel.Visibility = Visibility.Collapsed;
             StatusText.Text = "H.264 akışı alınıyor; OBS yerel çıkışı aktif.";

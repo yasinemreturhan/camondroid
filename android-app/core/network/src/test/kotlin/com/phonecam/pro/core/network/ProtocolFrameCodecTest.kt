@@ -2,13 +2,33 @@ package com.phonecam.pro.core.network
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import kotlinx.serialization.encodeToString
 
 class ProtocolFrameCodecTest {
+    @Test
+    fun `wire json includes protocol defaults`() {
+        val pairingJson = PhoneCamProtocolJson.encodeToString(
+            PairRequest(
+                nonce = "0123456789abcdef",
+                oneTimeSecret = "0123456789abcdef",
+                phoneId = "phone-1",
+                phoneName = "Test Phone",
+            ),
+        )
+        val videoJson = PhoneCamProtocolJson.encodeToString(
+            WireVideoConfig(width = 1280, height = 720, fps = 30, bitrateKbps = 3_000),
+        )
+
+        assertTrue(pairingJson.contains("\"version\":1"))
+        assertTrue(videoJson.contains("\"codec\":\"H264\""))
+    }
+
     @Test
     fun `frame round trip preserves header and payload`() {
         val expected = ProtocolFrame(

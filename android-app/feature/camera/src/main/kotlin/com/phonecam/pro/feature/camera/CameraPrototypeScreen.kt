@@ -193,18 +193,19 @@ private fun CameraPrototypeScreen(
                 onStartStreaming = onStartStreaming,
                 onStopStreaming = onStopStreaming,
             )
-            PreviewCard(
-                state.previewState,
-                state.selectedProfile,
-                onSurfaceAvailable,
-                onSurfaceDestroyed,
-            )
 
             state.errorMessage?.let {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
+
+            PreviewCard(
+                state.previewState,
+                state.selectedProfile,
+                onSurfaceAvailable,
+                onSurfaceDestroyed,
+            )
 
             if (state.loading) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

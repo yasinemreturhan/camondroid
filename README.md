@@ -10,12 +10,12 @@ PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisaya
 ## Hazır paketleri indirme
 
 Kaynak kod derlemeden denemek için
-[PhoneCam Pro v0.3.0 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.3.0-mvp)
+[PhoneCam Pro v0.3.1 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.3.1-mvp)
 açın. Release altındaki dosyaları doğrudan da indirebilirsiniz:
 
-- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/PhoneCam-Pro-Android-v0.3.0-mvp-debug.apk)
-- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/PhoneCam-Pro-Windows-x64-v0.3.0-mvp.zip)
-- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.0-mvp/SHA256SUMS.txt)
+- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.1-mvp/PhoneCam-Pro-Android-v0.3.1-mvp-debug.apk)
+- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.1-mvp/PhoneCam-Pro-Windows-x64-v0.3.1-mvp.zip)
+- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.3.1-mvp/SHA256SUMS.txt)
 
 Android'de APK'yı indirip açın ve yalnız kullandığınız tarayıcı/dosya yöneticisi
 için “Bilinmeyen uygulama yükleme” izni verin. Bu bir test APK'sıdır ve Android
@@ -28,8 +28,8 @@ olmadığı için SmartScreen uyarı gösterebilir; çalıştırmadan önce pake
 `SHA256SUMS.txt` ile doğrulayın.
 
 ```powershell
-Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.3.0-mvp.zip -Algorithm SHA256
-Get-FileHash .\PhoneCam-Pro-Android-v0.3.0-mvp-debug.apk -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.3.1-mvp.zip -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Android-v0.3.1-mvp-debug.apk -Algorithm SHA256
 ```
 
 > Bu MVP test yayını gerçek Windows sanal kamerası içermez. OBS'de
@@ -460,7 +460,7 @@ Tam liste: [docs/known-limitations.md](docs/known-limitations.md).
 
 ## Lisans
 
-Proje ana dağıtım lisansı henüz seçilmedi. v0.3.0-mvp yalnız test amaçlı, imzasız
+Proje ana dağıtım lisansı henüz seçilmedi. MVP paketleri yalnız test amaçlı, imzasız
 bir ön sürümdür. AndroidX/Kotlin/QRCoder lisans bildirimleri, codec/patent
 incelemesi, SBOM ve üretim signing tamamlanmadan production release
 üretilmemelidir. FFmpeg binary'si dağıtım paketine dahil değildir.

@@ -5,12 +5,13 @@ import com.phonecam.pro.core.network.PairAck
 import com.phonecam.pro.core.network.PairRequest
 import com.phonecam.pro.core.network.PairingQrParser
 import com.phonecam.pro.core.network.PinnedTlsClient
+import com.phonecam.pro.core.network.PhoneCamProtocolJson
 import com.phonecam.pro.core.network.PROTOCOL_VERSION
 import com.phonecam.pro.core.network.ProtocolException
 import com.phonecam.pro.core.network.ProtocolFrame
 import com.phonecam.pro.core.network.ProtocolFrameType
+import com.phonecam.pro.core.network.WireError
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /** Completes one-time QR pairing over a certificate-pinned TLS connection. */
 class PairingClient private constructor(
@@ -19,7 +20,7 @@ class PairingClient private constructor(
 ) {
     constructor(store: PairedComputerStore) : this(store, PinnedTlsClient())
 
-    private val json = Json { ignoreUnknownKeys = false }
+    private val json = PhoneCamProtocolJson
 
     suspend fun pair(rawQrValue: String): PairedComputer {
         val qr = PairingQrParser.parse(rawQrValue)
@@ -41,8 +42,17 @@ class PairingClient private constructor(
                 ),
             )
             val response = it.read()
+            if (response.type == ProtocolFrameType.ERROR) {
+                val error = runCatching {
+                    json.decodeFromString<WireError>(response.payload.decodeToString())
+                }.getOrNull()
+                throw ProtocolException(
+                    error?.let { "Bilgisayar eşleştirmeyi reddetti: ${it.message} (${it.code})" }
+                        ?: "Bilgisayar eşleştirmeyi reddetti.",
+                )
+            }
             if (response.type != ProtocolFrameType.PAIR_ACK) {
-                throw ProtocolException("Bilgisayar eşleştirme yanıtı vermedi.")
+                throw ProtocolException("Bilgisayardan beklenmeyen eşleştirme yanıtı geldi: ${response.type.name}")
             }
             val ack = json.decodeFromString<PairAck>(response.payload.decodeToString())
             if (ack.version != PROTOCOL_VERSION || ack.deviceToken.length < 32) {

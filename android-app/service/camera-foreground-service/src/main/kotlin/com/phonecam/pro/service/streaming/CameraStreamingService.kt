@@ -24,6 +24,7 @@ import com.phonecam.pro.core.media.StreamingCameraController
 import com.phonecam.pro.core.network.AuthAck
 import com.phonecam.pro.core.network.AuthRequest
 import com.phonecam.pro.core.network.PinnedTlsClient
+import com.phonecam.pro.core.network.PhoneCamProtocolJson
 import com.phonecam.pro.core.network.ProtocolConnection
 import com.phonecam.pro.core.network.ProtocolFrame
 import com.phonecam.pro.core.network.ProtocolFrameFlags
@@ -51,13 +52,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicLong
 
 /** User-started camera foreground service that streams H.264 over pinned TLS. */
 class CameraStreamingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = PhoneCamProtocolJson
     private lateinit var pairingStore: PairedComputerStore
     private lateinit var telemetryMonitor: AndroidTelemetryMonitor
     private lateinit var cameraController: StreamingCameraController

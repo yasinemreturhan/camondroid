@@ -1,4 +1,4 @@
-PHONECAM PRO v0.3.0 MVP - WINDOWS x64
+PHONECAM PRO v0.3.1 MVP - WINDOWS x64
 ====================================
 
 Bu paket .NET gerektirmeyen self-contained test surumudur. Kurulum programi

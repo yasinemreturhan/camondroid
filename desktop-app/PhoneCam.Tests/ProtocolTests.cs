@@ -59,5 +59,11 @@ public sealed class ProtocolTests
             new ControlMessage(1, "set_torch", TorchEnabled: true));
         var torchJson = System.Text.Encoding.UTF8.GetString(torchFrame.Payload);
         Assert.Contains("\"torchEnabled\":true", torchJson, StringComparison.Ordinal);
+
+        var microphoneFrame = ProtocolFrame.Json(
+            ProtocolFrameType.Control,
+            new ControlMessage(1, "set_microphone", MicrophoneEnabled: true));
+        var microphoneJson = System.Text.Encoding.UTF8.GetString(microphoneFrame.Payload);
+        Assert.Contains("\"microphoneEnabled\":true", microphoneJson, StringComparison.Ordinal);
     }
 }

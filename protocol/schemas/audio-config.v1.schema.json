@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phonecam.local/schemas/audio-config.v1.schema.json",
+  "title": "PhoneCam audio configuration payload v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["codec", "sampleRate", "channels", "bitsPerSample"],
+  "properties": {
+    "codec": { "const": "PCM_S16LE" },
+    "sampleRate": { "const": 48000 },
+    "channels": { "const": 1 },
+    "bitsPerSample": { "const": 16 }
+  }
+}

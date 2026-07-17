@@ -32,7 +32,7 @@
 
     <Border Grid.Column="1" Background="#05070A" CornerRadius="10" Margin="0,0,10,0">
       <Grid>
-        <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+        <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality" />
         <StackPanel x:Name="WaitingPanel" HorizontalAlignment="Center" VerticalAlignment="Center">
           <TextBlock Text="PhoneCam Pro" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
           <TextBlock x:Name="PreviewStatusText" Text="Telefon bekleniyor" Foreground="#8FA4BC" FontSize="17" Margin="0,8" />
@@ -46,7 +46,9 @@
         <Button Content="Kamera değiştir" Click="SwitchCamera_Click" Margin="0,14,0,4" />
         <Button Content="90° saat yönünde çevir" Click="RotateClockwise_Click" Margin="0,4" />
         <Button Content="Döndürmeyi sıfırla" Click="ResetRotation_Click" Margin="0,4" />
+        <Button x:Name="MirrorButton" Content="Yatay ayna" Click="ToggleMirror_Click" Margin="0,4" />
         <Button x:Name="TorchButton" Content="Flaşı aç" Click="ToggleTorch_Click" Margin="0,4" />
+        <Button x:Name="MicrophoneButton" Content="Mikrofon kapalı" Click="ToggleMicrophone_Click" IsEnabled="False" Margin="0,4" />
         <Button Content="Keyframe iste" Click="RequestKeyframe_Click" Margin="0,4" />
         <Button Content="Yayını durdur" Click="StopStream_Click" Background="#B33A48" Margin="0,4" />
         <Separator Margin="0,16" Background="#394657" />
@@ -57,6 +59,10 @@
         <TextBlock Text="OBS MVP ÇIKIŞI" FontWeight="SemiBold" Foreground="#8FA4BC" />
         <TextBox x:Name="ObsUrlText" IsReadOnly="True" Margin="0,10,0,6" Padding="6" />
         <TextBlock Text="OBS'de Medya Kaynağı ekleyin; Yerel Dosya'yı kapatıp bu adresi Girdi alanına yazın." TextWrapping="Wrap" Foreground="#AFC0D0" />
+        <TextBlock Text="OBS MİKROFON ÇIKIŞI" FontWeight="SemiBold" Foreground="#8FA4BC" Margin="0,12,0,0" />
+        <TextBox x:Name="ObsAudioUrlText" IsReadOnly="True" Margin="0,6" Padding="6" />
+        <TextBlock Text="İkinci bir Medya Kaynağı ekleyip bu adresi girin; yalnız sesi kullanın." TextWrapping="Wrap" Foreground="#AFC0D0" />
+        <TextBlock x:Name="AudioStatusText" Text="Telefon mikrofonu bekleniyor" Margin="0,6" Foreground="#7F93A8" TextWrapping="Wrap" />
         <TextBlock x:Name="ObsStatusText" Margin="0,8" Foreground="#7F93A8" />
         <TextBlock Text="Not: Gerçek sistem sanal kamerası bu geçici OBS çıkışından ayrıdır ve henüz etkin değildir." TextWrapping="Wrap" Foreground="#E6AE55" Margin="0,12" />
       </StackPanel>

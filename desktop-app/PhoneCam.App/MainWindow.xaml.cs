@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using PhoneCam.Core;
 using PhoneCam.Media;
 using PhoneCam.Network;
@@ -15,20 +16,34 @@ namespace PhoneCam.App;
 public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly DispatcherTimer _previewStatsTimer;
     private PhoneCamServer? _server;
     private FfmpegVideoPipeline? _videoPipeline;
+    private FfmpegAudioPipeline? _audioPipeline;
     private WriteableBitmap? _previewBitmap;
     private VideoConfig? _lastVideoConfig;
     private int _rotationDegrees;
+    private bool _mirrorHorizontal;
     private bool _torchEnabled;
+    private bool _microphoneEnabled;
     private long _lastRenderedSequence;
+    private long _presentedFrames;
+    private long _supersededPreviewFrames;
+    private DecodedVideoFrame? _latestDecodedFrame;
+    private long _previousDecodedFrames;
+    private long _previousPresentedFrames;
+    private long _previousSupersededFrames;
 
     public MainWindow()
     {
         InitializeComponent();
         ObsUrlText.Text = ObsIntegration.MediaSourceUrl;
+        ObsAudioUrlText.Text = ObsIntegration.AudioSourceUrl;
         ObsStatusText.Text = ObsIntegration.IsObsRunning() ? "OBS çalışıyor" : "OBS çalışmıyor";
         Loaded += Window_Loaded;
+        CompositionTarget.Rendering += CompositionTarget_Rendering;
+        _previewStatsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, ShowPreviewStats, Dispatcher);
+        _previewStatsTimer.Start();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -60,6 +75,8 @@ public partial class MainWindow : Window
             _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
                 frame.Payload,
                 (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+            _server.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
+            _server.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
             _server.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
             _server.RemoteError += error => OnUi(() =>
             {
@@ -67,6 +84,11 @@ public partial class MainWindow : Window
                 {
                     _torchEnabled = false;
                     TorchButton.Content = "Flaşı aç";
+                }
+                if (error.Code is "MICROPHONE_CAPTURE_FAILED" or "MICROPHONE_PERMISSION_REQUIRED")
+                {
+                    _microphoneEnabled = false;
+                    MicrophoneButton.Content = "Mikrofonu aç";
                 }
                 StatusText.Text = error.Message;
             });
@@ -81,13 +103,36 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task ConfigureAudioAsync(AudioConfig config)
+    {
+        if (_audioPipeline is not null) await _audioPipeline.DisposeAsync();
+        try
+        {
+            _audioPipeline = new FfmpegAudioPipeline(config);
+            _audioPipeline.PipelineError += exception =>
+                OnUi(() => AudioStatusText.Text = $"Ses hatası: {exception.Message}");
+            _microphoneEnabled = true;
+            MicrophoneButton.IsEnabled = true;
+            MicrophoneButton.Content = "Mikrofonu kapat";
+            AudioStatusText.Text = $"Telefon mikrofonu · {config.SampleRate / 1_000} kHz mono · OBS Opus çıkışı aktif";
+        }
+        catch (Exception exception)
+        {
+            AudioStatusText.Text = $"Ses başlatılamadı: {FriendlyError(exception)}";
+        }
+    }
+
     private async Task ConfigureVideoAsync(VideoConfig config)
     {
         _lastVideoConfig = config;
+        Interlocked.Exchange(ref _latestDecodedFrame, null)?.Dispose();
+        _previousDecodedFrames = 0;
+        _previousPresentedFrames = Interlocked.Read(ref _presentedFrames);
+        _previousSupersededFrames = Interlocked.Read(ref _supersededPreviewFrames);
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
         try
         {
-            _videoPipeline = new FfmpegVideoPipeline(config, new VideoTransform(_rotationDegrees));
+            _videoPipeline = new FfmpegVideoPipeline(config, new VideoTransform(_rotationDegrees, _mirrorHorizontal));
             _previewBitmap = new WriteableBitmap(
                 _videoPipeline.OutputWidth,
                 _videoPipeline.OutputHeight,
@@ -96,11 +141,11 @@ public partial class MainWindow : Window
                 PixelFormats.Bgra32,
                 null);
             PreviewImage.Source = _previewBitmap;
-            _videoPipeline.FrameDecoded += frame => OnUi(() => RenderFrame(frame));
+            _videoPipeline.FrameDecoded += QueueLatestPreviewFrame;
             _videoPipeline.PipelineError += exception => OnUi(() => StatusText.Text = $"Video hatası: {exception.Message}");
             _videoPipeline.PipelineWarning += warning => OnUi(() => ObsStatusText.Text = warning);
             _videoPipeline.RecoveryRequested += reason => _ = RequestDecoderRecoveryAsync(reason);
-            VideoText.Text = $"{config.Width}×{config.Height} · {config.Fps} FPS\nH.264 · {config.BitrateKbps:N0} kbps · dönüş {_rotationDegrees}°";
+            VideoText.Text = $"{config.Width}×{config.Height} · {config.Fps} FPS\nH.264 · {config.BitrateKbps:N0} kbps · dönüş {_rotationDegrees}° · ayna {(_mirrorHorizontal ? "açık" : "kapalı")}";
             WaitingPanel.Visibility = Visibility.Collapsed;
             StatusText.Text = "H.264 akışı alınıyor; OBS yerel çıkışı aktif.";
         }
@@ -114,17 +159,56 @@ public partial class MainWindow : Window
 
     private void RenderFrame(DecodedVideoFrame frame)
     {
-        if (_previewBitmap is null || frame.Width != _previewBitmap.PixelWidth || frame.Height != _previewBitmap.PixelHeight) return;
-        _previewBitmap.WritePixels(
-            new Int32Rect(0, 0, frame.Width, frame.Height),
-            frame.Bgra,
-            checked(frame.Width * 4),
-            0);
-        _lastRenderedSequence = frame.Sequence;
+        try
+        {
+            if (_previewBitmap is null || frame.Width != _previewBitmap.PixelWidth || frame.Height != _previewBitmap.PixelHeight) return;
+            _previewBitmap.WritePixels(
+                new Int32Rect(0, 0, frame.Width, frame.Height),
+                frame.Bgra,
+                checked(frame.Width * 4),
+                0);
+            _lastRenderedSequence = frame.Sequence;
+            Interlocked.Increment(ref _presentedFrames);
+        }
+        finally
+        {
+            frame.Dispose();
+        }
+    }
+
+    private void QueueLatestPreviewFrame(DecodedVideoFrame frame)
+    {
+        var superseded = Interlocked.Exchange(ref _latestDecodedFrame, frame);
+        if (superseded is null) return;
+        Interlocked.Increment(ref _supersededPreviewFrames);
+        superseded.Dispose();
+    }
+
+    private void CompositionTarget_Rendering(object? sender, EventArgs e)
+    {
+        var frame = Interlocked.Exchange(ref _latestDecodedFrame, null);
+        if (frame is not null) RenderFrame(frame);
+    }
+
+    private void ShowPreviewStats(object? sender, EventArgs e)
+    {
         var metrics = _videoPipeline?.Metrics;
-        FrameText.Text = metrics is null
-            ? $"{_lastRenderedSequence:N0} kare"
-            : $"{_lastRenderedSequence:N0} kare · decoder kuyruk kaybı {metrics.DecoderQueueDrops:N0}";
+        if (metrics is null) return;
+        var presented = Interlocked.Read(ref _presentedFrames);
+        var superseded = Interlocked.Read(ref _supersededPreviewFrames);
+        var decodedFps = metrics.DecodedFrames - _previousDecodedFrames;
+        var presentedFps = presented - _previousPresentedFrames;
+        var supersededFps = superseded - _previousSupersededFrames;
+        _previousDecodedFrames = metrics.DecodedFrames;
+        _previousPresentedFrames = presented;
+        _previousSupersededFrames = superseded;
+        FrameText.Text =
+            $"decode {decodedFps} FPS · ekran {presentedFps} FPS · UI birleştirilen {supersededFps}/sn · decoder kaybı {metrics.DecoderQueueDrops:N0}";
+        if (_audioPipeline?.Metrics is { } audioMetrics)
+        {
+            AudioStatusText.Text =
+                $"Telefon mikrofonu · seviye %{audioMetrics.PeakPercent} · OBS Opus · alınan {audioMetrics.ReceivedFrames:N0} · ses kuyruk kaybı {audioMetrics.QueueDrops:N0}";
+        }
     }
 
     private void ShowTelemetry(DeviceTelemetry telemetry)
@@ -183,6 +267,13 @@ public partial class MainWindow : Window
         await ReconfigureTransformAsync();
     }
 
+    private async void ToggleMirror_Click(object sender, RoutedEventArgs e)
+    {
+        _mirrorHorizontal = !_mirrorHorizontal;
+        MirrorButton.Content = _mirrorHorizontal ? "Aynayı kapat" : "Yatay ayna";
+        await ReconfigureTransformAsync();
+    }
+
     private async void ToggleTorch_Click(object sender, RoutedEventArgs e)
     {
         _torchEnabled = !_torchEnabled;
@@ -191,6 +282,16 @@ public partial class MainWindow : Window
             PhoneCamProtocol.Version,
             "set_torch",
             TorchEnabled: _torchEnabled));
+    }
+
+    private async void ToggleMicrophone_Click(object sender, RoutedEventArgs e)
+    {
+        _microphoneEnabled = !_microphoneEnabled;
+        MicrophoneButton.Content = _microphoneEnabled ? "Mikrofonu kapat" : "Mikrofonu aç";
+        await SendControlAsync(new ControlMessage(
+            PhoneCamProtocol.Version,
+            "set_microphone",
+            MicrophoneEnabled: _microphoneEnabled));
     }
 
     private async Task ReconfigureTransformAsync()
@@ -239,7 +340,11 @@ public partial class MainWindow : Window
 
     protected override async void OnClosed(EventArgs e)
     {
+        CompositionTarget.Rendering -= CompositionTarget_Rendering;
+        _previewStatsTimer.Stop();
+        Interlocked.Exchange(ref _latestDecodedFrame, null)?.Dispose();
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
+        if (_audioPipeline is not null) await _audioPipeline.DisposeAsync();
         if (_server is not null) await _server.DisposeAsync();
         _lifetime.Dispose();
         base.OnClosed(e);

@@ -34,6 +34,8 @@ public sealed class PhoneCamServer : IAsyncDisposable
     public event Action? PhoneDisconnected;
     public event Action<VideoConfig>? VideoConfigured;
     public event Action<ProtocolFrame>? VideoNalReceived;
+    public event Action<AudioConfig>? AudioConfigured;
+    public event Action<ProtocolFrame>? AudioPcmReceived;
     public event Action<WireError>? RemoteError;
     public event Action<DeviceTelemetry>? TelemetryReceived;
     public event Action<Exception>? ServerError;
@@ -211,6 +213,12 @@ public sealed class PhoneCamServer : IAsyncDisposable
                         break;
                     case ProtocolFrameType.Telemetry:
                         TelemetryReceived?.Invoke(frame.Deserialize<DeviceTelemetry>());
+                        break;
+                    case ProtocolFrameType.AudioConfig:
+                        AudioConfigured?.Invoke(frame.Deserialize<AudioConfig>());
+                        break;
+                    case ProtocolFrameType.AudioPcm:
+                        AudioPcmReceived?.Invoke(frame);
                         break;
                     case ProtocolFrameType.Ping:
                         await connection.WriteAsync(

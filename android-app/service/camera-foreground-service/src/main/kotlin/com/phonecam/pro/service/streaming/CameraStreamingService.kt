@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.hardware.camera2.CameraManager
 import android.os.IBinder
 import android.os.PowerManager
@@ -20,6 +21,8 @@ import com.phonecam.pro.core.common.VideoProfile
 import com.phonecam.pro.core.common.VideoSize
 import com.phonecam.pro.core.media.EncodedVideoFrame
 import com.phonecam.pro.core.media.H264SurfaceEncoder
+import com.phonecam.pro.core.media.PcmAudioCapture
+import com.phonecam.pro.core.media.PcmAudioFrame
 import com.phonecam.pro.core.media.StreamingCameraController
 import com.phonecam.pro.core.network.AuthAck
 import com.phonecam.pro.core.network.AuthRequest
@@ -30,6 +33,7 @@ import com.phonecam.pro.core.network.ProtocolFrame
 import com.phonecam.pro.core.network.ProtocolFrameFlags
 import com.phonecam.pro.core.network.ProtocolFrameType
 import com.phonecam.pro.core.network.WireControl
+import com.phonecam.pro.core.network.WireAudioConfig
 import com.phonecam.pro.core.network.WireError
 import com.phonecam.pro.core.network.WireTelemetry
 import com.phonecam.pro.core.network.WireVideoConfig
@@ -42,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -49,6 +54,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -63,6 +69,7 @@ class CameraStreamingService : Service() {
     private lateinit var telemetryMonitor: AndroidTelemetryMonitor
     private lateinit var cameraController: StreamingCameraController
     private lateinit var encoder: H264SurfaceEncoder
+    private val audioCapture = PcmAudioCapture()
     private var sessionJob: Job? = null
     private var criticalStopJob: Job? = null
     private var userStopped = false
@@ -73,10 +80,13 @@ class CameraStreamingService : Service() {
     private var requestedProfile = VideoProfile(VideoSize(1280, 720), 30)
     private var fallbackProfile: VideoProfile? = null
     private var requestedBitrateKbps = 3_000
+    private var microphoneForegroundTypeActive = false
+    private val microphoneEnabled = MutableStateFlow(false)
     @Volatile private var reconnectAttempt = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private val encodedFrames = AtomicLong()
     private val droppedFrames = AtomicLong()
+    private val lastQueueRecoveryNanos = AtomicLong()
 
     override fun onCreate() {
         super.onCreate()
@@ -95,6 +105,7 @@ class CameraStreamingService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopByUser()
             ACTION_SWITCH_CAMERA -> switchToNextCamera()
+            ACTION_TOGGLE_MICROPHONE -> toggleMicrophoneFromNotification()
             ACTION_START -> startFromVisibleUserAction(intent)
         }
         return START_NOT_STICKY
@@ -149,6 +160,10 @@ class CameraStreamingService : Service() {
         }
         requestedProfile = VideoProfile(VideoSize(width, height), fps)
         requestedBitrateKbps = intent.getIntExtra(EXTRA_BITRATE_KBPS, 3_000).coerceIn(500, 20_000)
+        val microphoneRequested = intent.getBooleanExtra(EXTRA_MICROPHONE_ENABLED, false)
+        microphoneForegroundTypeActive = microphoneRequested &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        microphoneEnabled.value = microphoneForegroundTypeActive
         val fallbackWidth = intent.getIntExtra(EXTRA_FALLBACK_WIDTH, 0)
         val fallbackHeight = intent.getIntExtra(EXTRA_FALLBACK_HEIGHT, 0)
         val fallbackFps = intent.getIntExtra(EXTRA_FALLBACK_FPS, 0)
@@ -159,7 +174,9 @@ class CameraStreamingService : Service() {
         }
         userStopped = false
         safetyStopped = false
-        startForeground(NOTIFICATION_ID, buildNotification(pairing, "Bağlanıyor"))
+        val foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+            (if (microphoneForegroundTypeActive) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        startForeground(NOTIFICATION_ID, buildNotification(pairing, "Bağlanıyor"), foregroundTypes)
         acquireWakeLock()
         sessionJob?.cancel()
         sessionJob = serviceScope.launch { runReconnectLoop(pairing) }
@@ -235,6 +252,20 @@ class CameraStreamingService : Service() {
                     ).encodeToByteArray(),
                 ),
             )
+            if (microphoneForegroundTypeActive) {
+                connection.write(
+                    ProtocolFrame(
+                        type = ProtocolFrameType.AUDIO_CONFIG,
+                        payload = json.encodeToString(
+                            WireAudioConfig(
+                                sampleRate = PcmAudioCapture.SAMPLE_RATE_HZ,
+                                channels = PcmAudioCapture.CHANNEL_COUNT,
+                                bitsPerSample = PcmAudioCapture.BITS_PER_SAMPLE,
+                            ),
+                        ).encodeToByteArray(),
+                    ),
+                )
+            }
             streamAuthenticatedSession(connection, pairing)
         } finally {
             activeConnection = null
@@ -253,9 +284,16 @@ class CameraStreamingService : Service() {
         val frameQueue = Channel<EncodedVideoFrame>(
             capacity = VIDEO_QUEUE_CAPACITY,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
-            onUndeliveredElement = { droppedFrames.incrementAndGet() },
+            onUndeliveredElement = {
+                droppedFrames.incrementAndGet()
+                requestQueueRecoveryKeyFrame()
+            },
         )
         val encoderErrors = Channel<Throwable>(capacity = 1)
+        val audioQueue = Channel<PcmAudioFrame>(
+            capacity = AUDIO_QUEUE_CAPACITY,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
         val inputSurface = encoder.start(
             profile = requestedProfile,
             bitrateKbps = requestedBitrateKbps,
@@ -292,6 +330,43 @@ class CameraStreamingService : Service() {
                 delay(TELEMETRY_INTERVAL_MILLIS)
             }
         }
+        val audioWriter = launch {
+            val audioSequence = AtomicLong()
+            for (frame in audioQueue) {
+                connection.write(
+                    ProtocolFrame(
+                        type = ProtocolFrameType.AUDIO_PCM,
+                        timestampUs = frame.timestampUs,
+                        sequence = audioSequence.incrementAndGet(),
+                        payload = frame.pcm16LittleEndian,
+                    ),
+                )
+            }
+        }
+        val audioCaptureJob = launch(Dispatchers.IO) {
+            microphoneEnabled.collectLatest { enabled ->
+                if (!enabled || !microphoneForegroundTypeActive) return@collectLatest
+                try {
+                    audioCapture.capture { audioQueue.trySend(it) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    microphoneEnabled.value = false
+                    connection.write(
+                        ProtocolFrame(
+                            type = ProtocolFrameType.ERROR,
+                            payload = json.encodeToString(
+                                WireError(
+                                    code = "MICROPHONE_CAPTURE_FAILED",
+                                    message = "Telefon mikrofonu başlatılamadı (${throwable::class.java.simpleName}). Video devam ediyor.",
+                                    retryable = true,
+                                ),
+                            ).encodeToByteArray(),
+                        ),
+                    )
+                }
+            }
+        }
         val encoderFailure = launch { throw encoderErrors.receive() }
         writer.invokeOnCompletion { reader.cancel(); telemetry.cancel(); encoderFailure.cancel() }
         reader.invokeOnCompletion { writer.cancel(); telemetry.cancel(); encoderFailure.cancel() }
@@ -299,6 +374,9 @@ class CameraStreamingService : Service() {
         try {
             joinAll(writer, reader, telemetry, encoderFailure)
         } finally {
+            audioCaptureJob.cancelAndJoin()
+            audioQueue.close()
+            audioWriter.cancelAndJoin()
             frameQueue.close()
             encoderErrors.close()
             cameraController.stop()
@@ -336,6 +414,26 @@ class CameraStreamingService : Service() {
                                     ).encodeToByteArray(),
                                 ),
                             )
+                        }
+                    }
+                    "set_microphone" -> {
+                        val enabled = control.microphoneEnabled ?: false
+                        if (enabled && !microphoneForegroundTypeActive) {
+                            connection.write(
+                                ProtocolFrame(
+                                    type = ProtocolFrameType.ERROR,
+                                    payload = json.encodeToString(
+                                        WireError(
+                                            code = "MICROPHONE_PERMISSION_REQUIRED",
+                                            message = "Mikrofonu Android uygulamasında yayın başlamadan önce etkinleştirin.",
+                                            retryable = false,
+                                        ),
+                                    ).encodeToByteArray(),
+                                ),
+                            )
+                        } else {
+                            microphoneEnabled.value = enabled
+                            pairingStore.load()?.let { updateNotification(it, "Yayın aktif") }
                         }
                     }
                 }
@@ -459,6 +557,19 @@ class CameraStreamingService : Service() {
         }
     }
 
+    private fun requestQueueRecoveryKeyFrame() {
+        val now = System.nanoTime()
+        val previous = lastQueueRecoveryNanos.get()
+        if (now - previous < QUEUE_RECOVERY_INTERVAL_NANOS) return
+        if (lastQueueRecoveryNanos.compareAndSet(previous, now)) encoder.requestKeyFrame()
+    }
+
+    private fun toggleMicrophoneFromNotification() {
+        if (!microphoneForegroundTypeActive) return
+        microphoneEnabled.value = !microphoneEnabled.value
+        pairingStore.load()?.let { updateNotification(it, "Yayın aktif") }
+    }
+
     private fun stopByUser() {
         userStopped = true
         criticalStopJob?.cancel()
@@ -484,14 +595,25 @@ class CameraStreamingService : Service() {
             Intent(this, CameraStreamingService::class.java).setAction(ACTION_SWITCH_CAMERA),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val microphoneIntent = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, CameraStreamingService::class.java).setAction(ACTION_TOGGLE_MICROPHONE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setContentTitle("Telefon kamerası webcam olarak kullanılıyor")
-            .setContentText("${pairing.computerName} · Kamera $requestedCameraId · ${requestedProfile.size} ${requestedProfile.fps} FPS · $status")
+            .setContentText("${pairing.computerName} · Kamera $requestedCameraId · ${requestedProfile.size} ${requestedProfile.fps} FPS · Mikrofon ${if (microphoneEnabled.value) "açık" else "kapalı"} · $status")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(0, "Kamera değiştir", switchIntent)
+            .apply {
+                if (microphoneForegroundTypeActive) {
+                    addAction(0, if (microphoneEnabled.value) "Mikrofonu kapat" else "Mikrofonu aç", microphoneIntent)
+                }
+            }
             .addAction(0, "Durdur", stopIntent)
             .build()
     }
@@ -529,18 +651,22 @@ class CameraStreamingService : Service() {
         const val ACTION_START = "com.phonecam.pro.action.START_STREAM"
         const val ACTION_STOP = "com.phonecam.pro.action.STOP_STREAM"
         const val ACTION_SWITCH_CAMERA = "com.phonecam.pro.action.SWITCH_CAMERA"
+        const val ACTION_TOGGLE_MICROPHONE = "com.phonecam.pro.action.TOGGLE_MICROPHONE"
         const val EXTRA_CAMERA_ID = "camera_id"
         const val EXTRA_WIDTH = "width"
         const val EXTRA_HEIGHT = "height"
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE_KBPS = "bitrate_kbps"
+        const val EXTRA_MICROPHONE_ENABLED = "microphone_enabled"
         const val EXTRA_ALLOWED_CAMERA_IDS = "allowed_camera_ids"
         const val EXTRA_FALLBACK_WIDTH = "fallback_width"
         const val EXTRA_FALLBACK_HEIGHT = "fallback_height"
         const val EXTRA_FALLBACK_FPS = "fallback_fps"
         private const val NOTIFICATION_CHANNEL_ID = "phonecam_streaming"
         private const val NOTIFICATION_ID = 4101
-        private const val VIDEO_QUEUE_CAPACITY = 60
+        private const val VIDEO_QUEUE_CAPACITY = 8
+        private const val AUDIO_QUEUE_CAPACITY = 8
+        private const val QUEUE_RECOVERY_INTERVAL_NANOS = 1_000_000_000L
         private const val TELEMETRY_INTERVAL_MILLIS = 2_000L
         private const val MAX_WAKE_LOCK_MILLIS = 8 * 60 * 60 * 1_000L
         private val RECONNECT_DELAYS_SECONDS = intArrayOf(1, 2, 5, 10, 30)

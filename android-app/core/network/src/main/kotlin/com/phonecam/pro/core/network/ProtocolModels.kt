@@ -14,6 +14,8 @@ enum class ProtocolFrameType(val wireValue: Int) {
     VIDEO_CONFIG(10),
     VIDEO_NAL(11),
     TELEMETRY(12),
+    AUDIO_CONFIG(13),
+    AUDIO_PCM(14),
     CONTROL(20),
     PING(30),
     PONG(31),
@@ -83,6 +85,14 @@ data class WireVideoConfig(
 )
 
 @Serializable
+data class WireAudioConfig(
+    val codec: String = "PCM_S16LE",
+    val sampleRate: Int,
+    val channels: Int,
+    val bitsPerSample: Int,
+)
+
+@Serializable
 data class WireTelemetry(
     val batteryPercent: Int?,
     val charging: Boolean,
@@ -101,6 +111,7 @@ data class WireControl(
     val cameraId: String? = null,
     val bitrateKbps: Int? = null,
     val torchEnabled: Boolean? = null,
+    val microphoneEnabled: Boolean? = null,
 )
 
 @Serializable

@@ -11,8 +11,11 @@
   Windows sistem webcam'i implement edilmedi ve uygulama bunu varmış gibi kaydetmez.
 - `MFCreateVirtualCamera` Windows 11 build 22000+ ve native C++/WinRT media source
   gerektirir; Linux build sonucu Windows runtime doğrulaması değildir.
-- Ses/Opus, USB, manual camera controls, mDNS, OEM yardım ekranları, diagnostics
-  paketi, installer/signing ve auto-update MVP adayında yoktur.
+- Telefon mikrofonu 48 kHz mono PCM olarak TLS üzerinden taşınır ve Windows'ta
+  OBS için ayrı bir Opus/Ogg UDP kaynağına çevrilir. Telefonda native Opus encode,
+  tam zaman damgalı A/V senkronu ve Windows sistem sanal mikrofonu henüz yoktur.
+- USB, manual camera controls, mDNS, OEM yardım ekranları, diagnostics paketi,
+  installer/signing ve auto-update MVP adayında yoktur.
 - Android streaming sırasında yerel canlı preview fan-out yoktur; kamera servisin
   tek sahipliğindedir. UI bağlantı/telemetri durumunu göstermeye devam eder.
 - 60 FPS yalnız Camera2 çıkış süresi, FPS aralığı ve donanımsal H.264 encoder
@@ -21,6 +24,9 @@
 - Döndürme Windows GPU/CPU hattında yapılır. Döndürme aktifken OBS relay H.264'ü
   `libx264` ile yeniden encode eder; FFmpeg build'inin bu encoder'ı içermesi gerekir
   ve PC yükü/dönüş gecikmesi artabilir.
+- Windows önizlemesi en yeni kareyi gösterir ve UI yetişemediğinde eski kareleri
+  bilinçli birleştirir. `UI birleştirilen` sayacı ağ kaybı değil, masaüstü çizim
+  hattının atladığı eski önizleme kareleridir.
 - Torch yalnız aktif Camera2 ID'si `FLASH_INFO_AVAILABLE` bildiriyorsa kullanılabilir.
 - OEM private kamera lensleri Camera2'de görünmeyebilir; uygulama bunları açamaz.
   Lens etiketi metadata tabanlı tahmindir; macro güvenilir çıkarılamaz.

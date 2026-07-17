@@ -1,31 +1,71 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Threading.Channels;
 using PhoneCam.Core;
 
 namespace PhoneCam.Media;
 
-public sealed record DecodedVideoFrame(int Width, int Height, byte[] Bgra, long Sequence);
+public sealed class DecodedVideoFrame : IDisposable
+{
+    private byte[]? _bgra;
+
+    internal DecodedVideoFrame(int width, int height, byte[] bgra, int dataLength, long sequence)
+    {
+        Width = width;
+        Height = height;
+        _bgra = bgra;
+        DataLength = dataLength;
+        Sequence = sequence;
+    }
+
+    public int Width { get; }
+    public int Height { get; }
+    public int DataLength { get; }
+    public long Sequence { get; }
+    public byte[] Bgra => _bgra ?? throw new ObjectDisposedException(nameof(DecodedVideoFrame));
+
+    public void Dispose()
+    {
+        var buffer = Interlocked.Exchange(ref _bgra, null);
+        if (buffer is not null) ArrayPool<byte>.Shared.Return(buffer);
+    }
+}
 public sealed record VideoPipelineMetrics(long ReceivedSamples, long DecodedFrames, long DecoderQueueDrops, long RelayQueueDrops);
 
 public sealed record VideoTransform
 {
-    public VideoTransform(int rotationDegrees = 0)
+    public VideoTransform(int rotationDegrees = 0, bool mirrorHorizontal = false)
     {
         if (rotationDegrees is not (0 or 90 or 180 or 270))
             throw new ArgumentOutOfRangeException(nameof(rotationDegrees), "Rotation must be 0, 90, 180 or 270 degrees.");
         RotationDegrees = rotationDegrees;
+        MirrorHorizontal = mirrorHorizontal;
     }
 
     public int RotationDegrees { get; }
+    public bool MirrorHorizontal { get; }
     public bool SwapsDimensions => RotationDegrees is 90 or 270;
-    public string? FfmpegFilter => RotationDegrees switch
+    public string? FfmpegFilter
     {
-        0 => null,
-        90 => "transpose=clock",
-        180 => "hflip,vflip",
-        270 => "transpose=cclock",
-        _ => throw new InvalidOperationException(),
-    };
+        get
+        {
+            var rotation = RotationDegrees switch
+            {
+                0 => null,
+                90 => "transpose=clock",
+                180 => "hflip,vflip",
+                270 => "transpose=cclock",
+                _ => throw new InvalidOperationException(),
+            };
+            return (rotation, MirrorHorizontal) switch
+            {
+                (null, false) => null,
+                (null, true) => "hflip",
+                ({ } filter, false) => filter,
+                ({ } filter, true) => filter + ",hflip",
+            };
+        }
+    }
 }
 
 internal sealed record EncodedVideoSample(byte[] AnnexB, bool IsKeyFrame);
@@ -198,7 +238,6 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
             await foreach (var sample in input.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
                 await process.StandardInput.BaseStream.WriteAsync(sample.AnnexB, cancellationToken).ConfigureAwait(false);
-                await process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -228,14 +267,26 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var frame = new byte[frameBytes];
-                await _decoder.StandardOutput.BaseStream.ReadExactlyAsync(frame, cancellationToken).ConfigureAwait(false);
-                FrameDecoded?.Invoke(new DecodedVideoFrame(
-                    OutputWidth,
-                    OutputHeight,
-                    frame,
-                    Interlocked.Increment(ref _decodedSequence)));
-                Interlocked.Exchange(ref _lastDecodedTicks, Stopwatch.GetTimestamp());
+                var buffer = ArrayPool<byte>.Shared.Rent(frameBytes);
+                try
+                {
+                    await _decoder.StandardOutput.BaseStream
+                        .ReadExactlyAsync(buffer.AsMemory(0, frameBytes), cancellationToken)
+                        .ConfigureAwait(false);
+                    var frame = new DecodedVideoFrame(
+                        OutputWidth,
+                        OutputHeight,
+                        buffer,
+                        frameBytes,
+                        Interlocked.Increment(ref _decodedSequence));
+                    buffer = null!;
+                    if (FrameDecoded is { } handler) handler(frame); else frame.Dispose();
+                    Interlocked.Exchange(ref _lastDecodedTicks, Stopwatch.GetTimestamp());
+                }
+                finally
+                {
+                    if (buffer is not null) ArrayPool<byte>.Shared.Return(buffer);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

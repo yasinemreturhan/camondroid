@@ -9,9 +9,11 @@
     "version": { "const": 1 },
     "type": {
       "type": "string",
-      "enum": ["switch_camera", "request_keyframe", "set_bitrate", "stop"]
+      "enum": ["switch_camera", "request_keyframe", "set_bitrate", "set_torch", "set_microphone", "stop"]
     },
     "cameraId": { "type": ["string", "null"], "maxLength": 256 },
-    "bitrateKbps": { "type": ["integer", "null"], "minimum": 500, "maximum": 20000 }
+    "bitrateKbps": { "type": ["integer", "null"], "minimum": 500, "maximum": 20000 },
+    "torchEnabled": { "type": ["boolean", "null"] },
+    "microphoneEnabled": { "type": ["boolean", "null"] }
   }
 }

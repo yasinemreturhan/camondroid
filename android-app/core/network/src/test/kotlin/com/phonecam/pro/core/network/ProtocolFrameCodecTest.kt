@@ -24,9 +24,13 @@ class ProtocolFrameCodecTest {
         val videoJson = PhoneCamProtocolJson.encodeToString(
             WireVideoConfig(width = 1280, height = 720, fps = 30, bitrateKbps = 3_000),
         )
+        val audioJson = PhoneCamProtocolJson.encodeToString(
+            WireAudioConfig(sampleRate = 48_000, channels = 1, bitsPerSample = 16),
+        )
 
         assertTrue(pairingJson.contains("\"version\":1"))
         assertTrue(videoJson.contains("\"codec\":\"H264\""))
+        assertTrue(audioJson.contains("\"codec\":\"PCM_S16LE\""))
     }
 
     @Test

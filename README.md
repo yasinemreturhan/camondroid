@@ -10,12 +10,12 @@ PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisaya
 ## Hazır paketleri indirme
 
 Kaynak kod derlemeden denemek için
-[PhoneCam Pro v0.4.0 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.4.0-mvp)
+[PhoneCam Pro v0.5.0 MVP indirme sayfasını](https://github.com/yasinemreturhan/camondroid/releases/tag/v0.5.0-mvp)
 açın. Release altındaki dosyaları doğrudan da indirebilirsiniz:
 
-- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/PhoneCam-Pro-Android-v0.4.0-mvp-debug.apk)
-- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/PhoneCam-Pro-Windows-x64-v0.4.0-mvp.zip)
-- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.4.0-mvp/SHA256SUMS.txt)
+- **Android:** [APK'yı indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.5.0-mvp/PhoneCam-Pro-Android-v0.5.0-mvp-debug.apk)
+- **Windows x64:** [Portable ZIP'i indir](https://github.com/yasinemreturhan/camondroid/releases/download/v0.5.0-mvp/PhoneCam-Pro-Windows-x64-v0.5.0-mvp.zip)
+- **Doğrulama:** [SHA256SUMS.txt](https://github.com/yasinemreturhan/camondroid/releases/download/v0.5.0-mvp/SHA256SUMS.txt)
 
 Android'de APK'yı indirip açın ve yalnız kullandığınız tarayıcı/dosya yöneticisi
 için “Bilinmeyen uygulama yükleme” izni verin. Bu bir test APK'sıdır ve Android
@@ -28,8 +28,8 @@ olmadığı için SmartScreen uyarı gösterebilir; çalıştırmadan önce pake
 `SHA256SUMS.txt` ile doğrulayın.
 
 ```powershell
-Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.4.0-mvp.zip -Algorithm SHA256
-Get-FileHash .\PhoneCam-Pro-Android-v0.4.0-mvp-debug.apk -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Windows-x64-v0.5.0-mvp.zip -Algorithm SHA256
+Get-FileHash .\PhoneCam-Pro-Android-v0.5.0-mvp-debug.apk -Algorithm SHA256
 ```
 
 > Bu MVP test yayını gerçek Windows sanal kamerası içermez. OBS'de
@@ -59,8 +59,12 @@ Get-FileHash .\PhoneCam-Pro-Android-v0.4.0-mvp-debug.apk -Algorithm SHA256
 - Capability filtreli 1280×720 ve 1920×1080, 30/60 FPS profilleri
 - Surface tabanlı donanımsal H.264 MediaCodec encoder
 - Decoder donması/kuyruk kaybı algılama ve otomatik keyframe kurtarması
+- Havuzlanmış decoder tamponları ve ekran yenilemesiyle eşzamanlı son-kare sunumu
+- Decode/ekran FPS ile UI birleştirme ve decoder kaybı sayaçları
 - Windows/OBS tarafında 0/90/180/270 derece görüntü döndürme
+- Windows/OBS yatay ayna kontrolü
 - Destekleyen aktif Camera2 lensinde Windows'tan torch/flaş kontrolü
+- İsteğe bağlı 48 kHz mono telefon mikrofonu, AEC/NS/AGC ve OBS Opus ses çıkışı
 - Kullanıcı başlatmalı camera foreground service ve kalıcı bildirim
 - Ekran kapandıktan sonra kontrollü yayın modeli
 - Thermal status/headroom, batarya ve şarj telemetrisi
@@ -179,7 +183,9 @@ izni isteyebilir. Test bittikten sonra bu izni tekrar kapatabilirsiniz.
 5. Listede yalnız `AVAILABLE` görünen ve doğrulanmış profili bulunan kameraları
    seçin.
 
-Mikrofon izni istenmez; mevcut MVP video-only'dir.
+Mikrofon varsayılan olarak kapalıdır. Android ekranında `Telefon mikrofonu`
+seçeneğini açarsanız `RECORD_AUDIO` izni istenir. İzni reddederseniz video
+uygulaması çalışmaya devam eder.
 
 ## Windows uygulamasını kurma
 
@@ -296,6 +302,10 @@ düzelene kadar basın; `Döndürmeyi sıfırla` ile 0 dereceye dönün. Bu dön
 destekliyorsa çalışır; ön kamera gibi desteklenmeyen lenslerde açıklayıcı hata
 gösterilir.
 
+`Yatay ayna` düğmesi masaüstü ve gerçek OBS video çıkışını birlikte etkiler.
+Telefon mikrofonu kullanılacaksa Android'de yayın başlamadan önce etkinleştirin;
+yayın sırasında Windows veya Android bildiriminden sessize alabilirsiniz.
+
 ## OBS Studio kurulumu
 
 1. Önce PhoneCam Windows önizlemesinde görüntünün geldiğini doğrulayın.
@@ -313,6 +323,17 @@ gösterilir.
 8. Ayarları onaylayın. Gerekirse Windows uygulamasında `Keyframe iste` düğmesine
    basın.
 
+Telefon mikrofonu için ikinci bir `Media Source / Medya Kaynağı` oluşturun,
+`Local File / Yerel Dosya` seçimini kapatın ve Girdi alanına şunu yazın:
+
+```text
+udp://127.0.0.1:5602
+```
+
+Bu ikinci kaynağın görüntüsünü kullanmayın; yalnız ses kaynağıdır. Video ve ses
+bu MVP'de ayrı OBS kaynakları olduğundan tam timestamp tabanlı A/V senkronu henüz
+garanti edilmez.
+
 Bu yöntem yalnız aynı bilgisayardaki OBS'ye görüntü verir. Henüz `Video Capture
 Device` listesinde görünen bir Windows sanal kamera değildir.
 
@@ -325,7 +346,10 @@ Device` listesinde görünen bir Windows sanal kamera değildir.
 - [ ] 1080p30 desteklenen kamerada açılıyor.
 - [ ] Listeleniyorsa 720p60 ve 1080p60 gerçek kare sayacıyla stabil çalışıyor.
 - [ ] Windows'ta 90/180/270 derece dönüş hem önizlemeye hem OBS'ye uygulanıyor.
+- [ ] Yatay ayna hem önizlemeye hem OBS video kaynağına uygulanıyor.
 - [ ] Torch destekli arka kamerada flaş aç/kapat çalışıyor; ön kamerada güvenli hata veriyor.
+- [ ] Telefon mikrofonu açıldığında ses seviyesi değişiyor ve OBS `:5602` kaynağında duyuluyor.
+- [ ] Mikrofon izni reddedildiğinde video yayını çalışmaya devam ediyor.
 - [ ] Ön ve arka kamera geçişinde iki uygulama da çökmüyor.
 - [ ] Android ekranı kapatıldığında yayın en az 5 dakika sürüyor.
 - [ ] Wi-Fi 10 saniye kapatılıp açıldığında akış otomatik geri geliyor.
@@ -363,6 +387,8 @@ secret'ı loglamayın.
 - Otomatik kurtarma yetmezse `Keyframe iste` düğmesine basın.
 - Önce 720p30 ile deneyin.
 - 60 FPS donuyorsa Wi-Fi/PC yükünü ayırmak için aynı lensi 30 FPS deneyin.
+- `decode FPS` hedefe yakın fakat `ekran FPS` düşükse sorun ağdan çok Windows
+  çizim/PC yüküdür. `decoder kaybı` artıyorsa decoder/ağ hattını raporlayın.
 - Android'de yayını durdurup yeniden başlatın.
 - Başka bir uygulamanın telefon kamerasını kullanmadığını kontrol edin.
 - Windows durum çubuğundaki decoder/bağlantı hatasını kaydedin.
@@ -459,7 +485,9 @@ docs/                                   mimari ve ürün belgeleri
 - MVP transport TLS/TCP'dir; WebRTC jitter/NACK/congestion control henüz yoktur.
 - FFmpeg zorunlu harici runtime dependency'dir.
 - Gerçek Windows Media Foundation sanal kamerası implement edilmedi.
-- Ses/Opus, USB, manuel kontroller, installer/signing ve otomatik güncelleme yoktur.
+- Telefon mikrofonu ayrı OBS Opus/Ogg kaynağıdır; tam A/V senkronu ve sistem sanal
+  mikrofonu henüz yoktur. USB, manuel kontroller, installer/signing ve otomatik
+  güncelleme de bu MVP'de bulunmaz.
 - Gecikme ve uzun kullanım hedefleri fiziksel cihaz matrisiyle doğrulanmamıştır.
 
 Tam liste: [docs/known-limitations.md](docs/known-limitations.md).

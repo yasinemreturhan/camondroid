@@ -55,6 +55,7 @@ data class CameraPrototypeUiState(
     val pairedComputer: PairedComputer? = null,
     val pairingInProgress: Boolean = false,
     val streamingServiceState: StreamingServiceState = StreamingServiceState.Idle,
+    val microphoneEnabled: Boolean = false,
 )
 
 /** Coordinates the local-only Phase 2 camera prototype. */
@@ -249,8 +250,13 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
                 profile,
                 fallback,
                 allowedCameraIds,
+                model.value.microphoneEnabled,
             )
         }
+    }
+
+    fun setMicrophoneEnabled(enabled: Boolean) {
+        model.value = model.value.copy(microphoneEnabled = enabled, errorMessage = null)
     }
 
     fun stopStreaming() {

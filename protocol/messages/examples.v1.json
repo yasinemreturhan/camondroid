@@ -11,12 +11,23 @@
     "cameraId": null,
     "bitrateKbps": 2500
   },
+  "setMicrophone": {
+    "version": 1,
+    "type": "set_microphone",
+    "microphoneEnabled": true
+  },
   "videoConfig": {
     "codec": "H264",
     "width": 1920,
     "height": 1080,
     "fps": 30,
     "bitrateKbps": 6000
+  },
+  "audioConfig": {
+    "codec": "PCM_S16LE",
+    "sampleRate": 48000,
+    "channels": 1,
+    "bitsPerSample": 16
   },
   "telemetry": {
     "batteryPercent": 74,

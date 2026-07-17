@@ -5,6 +5,7 @@ public sealed record PairAck(int Version, string ComputerId, string ComputerName
 public sealed record AuthRequest(int Version, string PhoneId, string DeviceToken, string PhoneName);
 public sealed record AuthAck(bool Accepted, string SessionId, string ComputerName, string? Reason = null);
 public sealed record VideoConfig(string Codec, int Width, int Height, int Fps, int BitrateKbps);
+public sealed record AudioConfig(string Codec, int SampleRate, int Channels, int BitsPerSample);
 public sealed record DeviceTelemetry(
     int? BatteryPercent,
     bool Charging,
@@ -19,7 +20,8 @@ public sealed record ControlMessage(
     string Type,
     string? CameraId = null,
     int? BitrateKbps = null,
-    bool? TorchEnabled = null);
+    bool? TorchEnabled = null,
+    bool? MicrophoneEnabled = null);
 public sealed record WireError(string Code, string Message, bool Retryable);
 
 public sealed record ConnectedPhone(

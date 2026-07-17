@@ -69,6 +69,8 @@ public enum ProtocolFrameType : byte
     VideoConfig = 10,
     VideoNal = 11,
     Telemetry = 12,
+    AudioConfig = 13,
+    AudioPcm = 14,
     Control = 20,
     Ping = 30,
     Pong = 31,

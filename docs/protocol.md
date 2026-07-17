@@ -22,7 +22,8 @@ Tüm sayılar big-endian'dır.
 | 28 | N | payload |
 
 Frame tipleri: pair request/ack `1/2`, auth request/ack `3/4`, video config/NAL
-`10/11`, telemetry `12`, control `20`, ping/pong `30/31`, error/end `40/41`.
+`10/11`, telemetry `12`, audio config/PCM `13/14`, control `20`, ping/pong
+`30/31`, error/end `40/41`.
 Video flags: bit 0 keyframe, bit 1 codec config. Video payload Annex-B H.264'tür;
 diğer MVP payload'ları UTF-8 JSON'dur.
 
@@ -51,13 +52,26 @@ Ardından sıralı `video_nal` frame'leri ve iki saniyede bir telemetry gelir.
 Desktop'ın kontrol payload'ı:
 
 ```json
-{"version":1,"type":"switch_camera","cameraId":null,"bitrateKbps":null,"torchEnabled":null}
+{"version":1,"type":"switch_camera","cameraId":null,"bitrateKbps":null,"torchEnabled":null,"microphoneEnabled":null}
 ```
 
 MVP control türleri `switch_camera`, `request_keyframe`, `set_bitrate`,
-`set_torch` ve `stop`tur. `set_torch` boolean `torchEnabled` taşır ve yalnız aktif
-Camera2 ID'si flash desteği bildiriyorsa uygulanır. Null camera ID Android'in bir
-sonraki açılabilir direct ID'ye geçmesini ister. Kamera ID sayısal varsayılmaz.
+`set_torch`, `set_microphone` ve `stop`tur. `set_torch` boolean `torchEnabled`
+taşır ve yalnız aktif Camera2 ID'si flash desteği bildiriyorsa uygulanır.
+`set_microphone`, yayın mikrofon izniyle başlatılmışsa ses karelerini açıp kapatır.
+Null camera ID Android'in bir sonraki açılabilir direct ID'ye geçmesini ister.
+Kamera ID sayısal varsayılmaz.
+
+Telefon mikrofonu etkinse auth sonrasında ayrıca şu konfigürasyon gönderilir:
+
+```json
+{"codec":"PCM_S16LE","sampleRateHz":48000,"channelCount":1,"bitsPerSample":16,"frameDurationMs":20}
+```
+
+Ses, aynı pinned TLS bağlantısında 20 ms'lik mono PCM frame'leri olarak taşınır.
+Windows alıcısı OBS için sesi Opus/Ogg olarak `udp://127.0.0.1:5602` adresine
+aktarır. Bu geçici MVP yolu WebRTC zaman damgalı A/V senkronu veya sistem sanal
+mikrofonu sağlamaz.
 
 Windows decoder kuyruğu örnek düşürürse veya video girdisi sürerken decode edilmiş
 kareler 0,9 saniye ilerlemezse `request_keyframe` otomatik gönderilir. Kurtarma

@@ -7,6 +7,7 @@ namespace PhoneCam.Obs;
 public static class ObsIntegration
 {
     public static string MediaSourceUrl => FfmpegVideoPipeline.DefaultObsMediaSource;
+    public static string AudioSourceUrl => FfmpegAudioPipeline.DefaultObsAudioSource;
 
     public static bool IsObsRunning()
     {

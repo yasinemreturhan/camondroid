@@ -13,6 +13,9 @@
 - **v0.4 medya iyileştirmeleri:** decoder watchdog/otomatik keyframe,
   capability-gated 60 FPS, Windows/OBS döndürme ve Camera2 torch kontrolü tamam;
   fiziksel Android + Windows testi açık.
+- **v0.5 akıcılık ve ses:** pooled decode buffer, latest-frame WPF sunumu,
+  önizleme istatistikleri, yatay ayna ve isteğe bağlı 48 kHz telefon mikrofonu ile
+  OBS Opus/Ogg çıkışı tamam; fiziksel Android + Windows senkron/gecikme testi açık.
 
 ## Açık fazlar
 
@@ -34,7 +37,8 @@ status placeholder, current-user registration ve OBS/Zoom/Teams/Discord testleri
 
 ### Faz 8–10
 
-OBS WebSocket/plugin; capability-gated focus/ISO/shutter/WB/OIS/EIS; ses/Opus;
-diagnostics; APK/AAB/Windows installer, signing/update, SBOM ve gizlilik politikası.
+OBS WebSocket/plugin; capability-gated focus/ISO/shutter/WB/OIS/EIS; WebRTC Opus
+ve zaman damgalı A/V senkronu; diagnostics; APK/AAB/Windows installer,
+signing/update, SBOM ve gizlilik politikası.
 
 Hiçbir açık faz, klasör veya README bulunduğu için tamamlanmış sayılmaz.

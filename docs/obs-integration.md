@@ -9,8 +9,16 @@ copy-mode MPEG-TS'i `udp://127.0.0.1:5600` adresine yollar. OBS'de:
 2. `Yerel Dosya` kapatılır.
 3. Girdi alanına `udp://127.0.0.1:5600` yazılır.
 
+Telefon mikrofonu Android'de yayın başlamadan önce etkinleştirildiyse ikinci bir
+`Medya Kaynağı` eklenir, `Yerel Dosya` kapatılır ve girdi alanına
+`udp://127.0.0.1:5602` yazılır. Bu kaynak Windows tarafından Opus/Ogg üretilir.
+OBS gerekirse kaynak özelliklerindeki ses gecikmesi ayarıyla fiziksel cihazda
+ölçülen A/V farkına göre düzeltilmelidir.
+
 Bu yalnız localhost çıkışıdır ve sistem webcam'i değildir. FFmpeg bulunamazsa
 Windows UI açık hata gösterir. OBS çalışmıyorsa ana preview/pairing çalışabilir.
+Video ve sesin ayrı UDP kaynakları olması nedeniyle bu MVP yolunda tam zaman
+damgalı A/V senkronu garanti edilmez.
 
 ## Seviye 1 hedefi — sistem sanal kamerası
 

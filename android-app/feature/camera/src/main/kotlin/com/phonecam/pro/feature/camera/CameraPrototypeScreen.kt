@@ -78,6 +78,9 @@ fun CameraPrototypeRoute(viewModel: CameraPrototypeViewModel = viewModel()) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> viewModel.setMicrophoneEnabled(granted) }
     val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let(viewModel::pairWithQr)
     }
@@ -130,6 +133,17 @@ fun CameraPrototypeRoute(viewModel: CameraPrototypeViewModel = viewModel()) {
                 viewModel.startStreaming()
             },
             onStopStreaming = viewModel::stopStreaming,
+            onMicrophoneToggle = {
+                if (state.microphoneEnabled) {
+                    viewModel.setMicrophoneEnabled(false)
+                } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    viewModel.setMicrophoneEnabled(true)
+                } else {
+                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
         )
     }
 }
@@ -163,6 +177,7 @@ private fun CameraPrototypeScreen(
     onForgetComputer: () -> Unit,
     onStartStreaming: () -> Unit,
     onStopStreaming: () -> Unit,
+    onMicrophoneToggle: () -> Unit,
 ) {
     Scaffold { contentPadding ->
         Column(
@@ -192,6 +207,7 @@ private fun CameraPrototypeScreen(
                 onForgetComputer = onForgetComputer,
                 onStartStreaming = onStartStreaming,
                 onStopStreaming = onStopStreaming,
+                onMicrophoneToggle = onMicrophoneToggle,
             )
 
             state.errorMessage?.let {
@@ -253,6 +269,7 @@ private fun PairingAndStreamingCard(
     onForgetComputer: () -> Unit,
     onStartStreaming: () -> Unit,
     onStopStreaming: () -> Unit,
+    onMicrophoneToggle: () -> Unit,
 ) {
     val streamActive = state.streamingServiceState !is StreamingServiceState.Idle &&
         state.streamingServiceState !is StreamingServiceState.Error &&
@@ -266,6 +283,9 @@ private fun PairingAndStreamingCard(
                     ?: "Henüz bilgisayar eşleştirilmedi",
             )
             Text(state.streamingServiceState.displayText(), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onMicrophoneToggle, enabled = !streamActive) {
+                Text(if (state.microphoneEnabled) "Telefon mikrofonu: açık" else "Telefon mikrofonu: kapalı")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.pairedComputer == null) {
                     Button(onClick = onPair, enabled = !state.pairingInProgress) {

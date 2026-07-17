@@ -12,6 +12,7 @@ object StreamingServiceContract {
         profile: VideoProfile,
         fallbackProfile: VideoProfile?,
         allowedCameraIds: List<String>,
+        microphoneEnabled: Boolean,
         bitrateKbps: Int = defaultBitrate(profile),
     ) {
         val intent = Intent(context, CameraStreamingService::class.java).apply {
@@ -21,6 +22,7 @@ object StreamingServiceContract {
             putExtra(CameraStreamingService.EXTRA_HEIGHT, profile.size.height)
             putExtra(CameraStreamingService.EXTRA_FPS, profile.fps)
             putExtra(CameraStreamingService.EXTRA_BITRATE_KBPS, bitrateKbps)
+            putExtra(CameraStreamingService.EXTRA_MICROPHONE_ENABLED, microphoneEnabled)
             putStringArrayListExtra(
                 CameraStreamingService.EXTRA_ALLOWED_CAMERA_IDS,
                 ArrayList(allowedCameraIds.distinct()),

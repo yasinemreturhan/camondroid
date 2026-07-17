@@ -22,4 +22,14 @@ public sealed class VideoTransformTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new VideoTransform(45));
     }
+
+    [Theory]
+    [InlineData(0, "hflip")]
+    [InlineData(90, "transpose=clock,hflip")]
+    [InlineData(180, "hflip,vflip,hflip")]
+    [InlineData(270, "transpose=cclock,hflip")]
+    public void AppendsHorizontalMirrorAfterRotation(int degrees, string filter)
+    {
+        Assert.Equal(filter, new VideoTransform(degrees, mirrorHorizontal: true).FfmpegFilter);
+    }
 }

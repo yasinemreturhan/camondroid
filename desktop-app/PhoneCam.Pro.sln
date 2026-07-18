@@ -16,6 +16,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhoneCam.App", "PhoneCam.Ap
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhoneCam.Tests", "PhoneCam.Tests\PhoneCam.Tests.csproj", "{DD76A7CA-BF73-46D6-81D2-E11B7BF12D9B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhoneCam.Linux", "PhoneCam.Linux\PhoneCam.Linux.csproj", "{E9149774-0A90-4B22-9954-366283F21C6F}"
+EndProject
 Global
   GlobalSection(SolutionConfigurationPlatforms) = preSolution
     Debug|Any CPU = Debug|Any CPU
@@ -50,5 +52,9 @@ Global
     {DD76A7CA-BF73-46D6-81D2-E11B7BF12D9B}.Debug|Any CPU.Build.0 = Debug|Any CPU
     {DD76A7CA-BF73-46D6-81D2-E11B7BF12D9B}.Release|Any CPU.ActiveCfg = Release|Any CPU
     {DD76A7CA-BF73-46D6-81D2-E11B7BF12D9B}.Release|Any CPU.Build.0 = Release|Any CPU
+    {E9149774-0A90-4B22-9954-366283F21C6F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {E9149774-0A90-4B22-9954-366283F21C6F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {E9149774-0A90-4B22-9954-366283F21C6F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {E9149774-0A90-4B22-9954-366283F21C6F}.Release|Any CPU.Build.0 = Release|Any CPU
   EndGlobalSection
 EndGlobal

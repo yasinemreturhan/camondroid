@@ -1,14 +1,15 @@
 # Bilinen sınırlamalar
 
-- Kod otomatik build/lint/unit/TLS integration testlerini geçer; fiziksel Android
-  + Windows 11 uçtan uca testi henüz yapılmadı. Gecikme hedefleri doğrulanmış değil.
+- Kod otomatik build/unit/TLS integration testlerini geçer; fiziksel Android +
+  Windows/Linux uçtan uca matrisi tamamlanmadı. Gecikme hedefleri doğrulanmış değil.
 - İlk bağlantı QR endpoint'iyle yapılır. mDNS cihaz listesi henüz yoktur.
 - MVP transport sertifika-pinned TLS/TCP'dir. WebRTC jitter, NACK/PLI, packet-loss
   ve congestion control bulunmaz; kayıplı ağda head-of-line gecikmesi oluşabilir.
 - Windows preview/OBS yolu FFmpeg executable gerektirir; binary dağıtıma dahil
   değildir. Runtime bulunamazsa uygulama açık hata gösterir.
-- OBS çıktısı localhost UDP Media Source'tur. `PhoneCam Virtual Camera` adlı gerçek
-  Windows sistem webcam'i implement edilmedi ve uygulama bunu varmış gibi kaydetmez.
+- Native OBS eklentisi tek `PhoneCam Pro` source sağlar fakat v0.1'de companion
+  Windows/Linux alıcısının localhost relay'ine bağlıdır; telefona doğrudan bağlanmaz.
+  `PhoneCam Virtual Camera` adlı gerçek Windows sistem webcam'i implement edilmedi.
 - `MFCreateVirtualCamera` Windows 11 build 22000+ ve native C++/WinRT media source
   gerektirir; Linux build sonucu Windows runtime doğrulaması değildir.
 - Telefon mikrofonu 48 kHz mono PCM olarak TLS üzerinden taşınır ve Windows'ta
@@ -34,3 +35,8 @@
   HyperOS/OneUI/Oppo/Vivo servis davranışı gerçek cihaz matrisi gerektirir.
 - Proje ana dağıtım lisansı seçilmedi; FFmpeg build lisansı/patent, SBOM ve signing
   incelemesi olmadan release yapılmamalıdır.
+- Linux identity/private-key saklama dosya sistemi `0700/0600` izinlerine dayanır;
+  Secret Service/libsecret entegrasyonu henüz yoktur. İlk paket yalnız x64
+  Ubuntu/Debian içindir; ARM64/Flatpak/AppImage doğrulanmadı.
+- OBS eklentisi Ubuntu paketli OBS 30 üzerinde build/runtime smoke testinden geçti;
+  Windows eklenti build script'i mevcut olsa da Windows OBS runtime testi yapılmadı.

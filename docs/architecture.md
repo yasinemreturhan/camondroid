@@ -6,8 +6,8 @@
 Android Camera2 -> MediaCodec H.264 Surface -> PCP1 binary frame -> pinned TLS
       ^                                                        |
       | control: switch/keyframe/bitrate/stop                  v
-Thermal policy <- telemetry JSON <- TLS <- .NET receiver -> FFmpeg decoder -> WPF
-                                                        +-> MPEG-TS/UDP -> OBS
+Thermal policy <- telemetry JSON <- TLS <- .NET receiver -> FFmpeg decoder -> WPF/Avalonia
+                                                        +-> localhost relay -> native OBS source
 ```
 
 Kontrol, telemetri ve medya ayrı frame tipleridir; MVP'de aynı şifreli TCP
@@ -31,13 +31,16 @@ android-app/
 
 desktop-app/
   PhoneCam.App/                WPF composition root ve preview
+  PhoneCam.Linux/              Avalonia Linux composition root ve preview
   PhoneCam.Core/               wire modelleri, framing, backoff
   PhoneCam.Network/            TLS receiver, pairing/auth ve stream dispatch
   PhoneCam.Media/              FFmpeg decode + OBS UDP relay
-  PhoneCam.Security/           sertifika, DPAPI pairing kaydı
+  PhoneCam.Security/           sertifika, DPAPI/Unix izinli pairing kaydı
   PhoneCam.Obs/                bağımsız geçici OBS yolunun bilgisi
   PhoneCam.VirtualCamera/      Faz 6 tasarım sınırı; implementasyon değil
   PhoneCam.Tests/              protocol/security/TLS integration testleri
+
+obs-plugin/phonecam-pro/       libobs native composite source
 ```
 
 ## Android kaynak sahipliği
@@ -65,9 +68,10 @@ Emergency/Shutdown anlık ve kullanıcı yeniden başlatmalı stop'tur. Celsius
 ## Windows kaynak sahipliği
 
 `PhoneCamServer` yalnız eşleşmiş token hash'i doğrulanan bir telefonu aktif
-oturuma alır. WPF network callback'inde decode yapmaz; bounded media kuyruğu
-FFmpeg process adapter'ına aktarır. Decoder BGRA kareleri WPF `WriteableBitmap`'e,
-ikinci FFmpeg process'i aynı Annex-B stream'i localhost MPEG-TS/UDP'ye verir.
+oturuma alır. WPF/Avalonia network callback'inde decode yapmaz; bounded media
+kuyruğu FFmpeg process adapter'ına aktarır. Decoder BGRA kareleri masaüstü
+preview'una, ikinci FFmpeg process'i aynı Annex-B stream'i localhost relay'e
+verir. Native OBS eklentisi bu iki loopback akışını tek source altında birleştirir.
 FFmpeg yoksa açık hata üretilir.
 
 Gerçek sanal kamera ayrı native modül olacaktır. Ağ receiver'ın içine COM/Media
@@ -79,8 +83,10 @@ NV12 frame hub ve placeholder üretimidir.
 QR host/port, self-signed desktop sertifika SHA-256 izi, nonce, 256-bit tek
 kullanımlık secret ve expiry taşır. Telefon TLS sertifikasını bu izle sabitler.
 Desktop secret/nonce'u yalnız bir kez tüketip 256-bit cihaz token'ı verir.
-Android token'ı Keystore AES/GCM ile, Windows yalnız SHA-256 token hash'ini DPAPI
-CurrentUser ile korur. Medya ve kontrol TLS 1.2/1.3 dışına çıkmaz.
+Android token'ı Keystore AES/GCM ile korur. Windows yalnız SHA-256 token hash'ini
+DPAPI CurrentUser ile korur. Linux private key ve token-hash kaydını kullanıcıya
+özel `0600` dosyalarda saklar. Ağdaki medya ve kontrol TLS 1.2/1.3 dışına çıkmaz;
+OBS geçişi yalnız loopback'tir.
 
 ## Gelecek adapter kapıları
 

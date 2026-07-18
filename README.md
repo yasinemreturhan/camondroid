@@ -1,11 +1,11 @@
 # PhoneCam Pro
 
-PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows bilgisayara
-şifreli H.264 kaynak olarak aktaran modüler bir monorepodur.
+PhoneCam Pro, Android telefon kamerasını aynı yerel ağdaki Windows veya Linux
+bilgisayara şifreli H.264 kaynak olarak aktaran modüler bir monorepodur.
 
 > **Proje durumu:** Bu depo çalışan bir MVP doğrulama adayıdır; imzalı son kullanıcı
-> ürünü değildir. Windows sistem sanal kamerası henüz yoktur. OBS entegrasyonu
-> localhost Media Source üzerinden çalışır.
+> ürünü değildir. Windows sistem sanal kamerası henüz yoktur. Native OBS kaynağı
+> ve Linux alıcısı v0.6 geliştirme adayı olarak yerel build/test aşamasındadır.
 
 ## Hazır paketleri indirme
 
@@ -36,6 +36,10 @@ Get-FileHash .\PhoneCam-Pro-Android-v0.5.0-mvp-debug.apk -Algorithm SHA256
 > `udp://127.0.0.1:5600` Media Source yöntemi kullanılır. Ayrıntılar aşağıdaki
 > [OBS Studio kurulumu](#obs-studio-kurulumu) bölümündedir.
 
+v0.5.0 GitHub release yalnız Android ve Windows paketlerini içerir. Linux `.deb`
+ve native OBS eklentisi bu çalışma ağacında v0.6 adayıdır; henüz GitHub release'e
+yüklenmiş değildir.
+
 ## İçindekiler
 
 - [Hazır paketleri indirme](#hazır-paketleri-indirme)
@@ -44,6 +48,7 @@ Get-FileHash .\PhoneCam-Pro-Android-v0.5.0-mvp-debug.apk -Algorithm SHA256
 - [Depoyu indirme](#depoyu-indirme)
 - [Android uygulamasını kurma](#android-uygulamasını-kurma)
 - [Windows uygulamasını kurma](#windows-uygulamasını-kurma)
+- [Linux uygulamasını kurma](#linux-uygulamasını-kurma)
 - [İlk eşleştirme ve yayın](#ilk-eşleştirme-ve-yayın)
 - [OBS Studio kurulumu](#obs-studio-kurulumu)
 - [Test kontrol listesi](#test-kontrol-listesi)
@@ -70,10 +75,12 @@ Get-FileHash .\PhoneCam-Pro-Android-v0.5.0-mvp-debug.apk -Algorithm SHA256
 - Thermal status/headroom, batarya ve şarj telemetrisi
 - Bitrate/çözünürlük düşürme, Critical grace ve Emergency güvenli durdurma
 - QR ile tek kullanımlık eşleştirme ve sertifika sabitlemeli TLS 1.2/1.3
-- Android Keystore ve Windows DPAPI korumalı eşleştirme kaydı
+- Android Keystore, Windows DPAPI ve Linux kullanıcı-izinli eşleştirme kaydı
 - 1/2/5/10/30 saniyelik otomatik yeniden bağlantı
 - .NET 8 WPF Windows önizlemesi ve telemetri paneli
+- .NET 8/Avalonia Linux önizlemesi, telemetri ve kamera kontrolleri
 - OBS için `udp://127.0.0.1:5600` yerel MPEG-TS Media Source çıkışı
+- Video ve sesi tek kaynakta birleştiren native `PhoneCam Pro` OBS eklentisi
 
 ## Sistem gereksinimleri
 
@@ -106,6 +113,15 @@ Kaynak koddan build almak için ayrıca Git ve
 [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) gerekir.
 Depo .NET SDK `8.0.422` feature bandını kullanır ve daha yeni uyumlu 8.0 patch
 sürümüne izin verir.
+
+### Linux bilgisayar
+
+- x64 Ubuntu/Debian (ilk paket hedefi)
+- X11 veya Wayland üzerinde XWayland
+- FFmpeg ve OBS kullanılacaksa OBS Studio
+
+Hazır Debian paketi self-contained .NET runtime içerir. Kaynak koddan build için
+.NET 8 SDK gerekir.
 
 ## Depoyu indirme
 
@@ -270,33 +286,53 @@ dotnet publish PhoneCam.App\PhoneCam.App.csproj `
 Bu çıktı hedef bilgisayarda .NET Runtime istemez fakat boyutu belirgin biçimde
 büyüktür. FFmpeg ayrıca kurulmalı veya `ffmpeg/ffmpeg.exe` olarak eklenmelidir.
 
+## Linux uygulamasını kurma
+
+Yerel v0.6 paketini Ubuntu/Debian üzerinde kurun:
+
+```bash
+sudo apt install ./artifacts/linux/PhoneCam-Pro-Linux-x64-v0.6.0-mvp.deb
+```
+
+Ardından masaüstü menüsünden **PhoneCam Pro** uygulamasını açın. Kaynak koddan
+çalıştırmak veya paketi yeniden üretmek için:
+
+```bash
+dotnet run --project desktop-app/PhoneCam.Linux/PhoneCam.Linux.csproj -c Release
+DOTNET_COMMAND=dotnet packaging/linux/build-deb.sh
+```
+
+İlk bağlantıda ekrandaki advertised IPv4 alanının telefonun erişebildiği Wi-Fi
+adresini gösterdiğini doğrulayın. TCP 45820 yalnız yerel alt ağa açılmalıdır.
+Ayrıntılı kurulum ve güvenlik notları: [Linux uygulaması](docs/linux-app.md).
+
 ## İlk eşleştirme ve yayın
 
 1. Telefon ve bilgisayarı aynı Wi-Fi ağına bağlayın.
 2. VPN'i geçici olarak kapatın. Guest Wi-Fi/client isolation kullanılan ağlarda
    cihazlar birbirini göremeyebilir.
-3. Windows'ta PhoneCam Pro'yu başlatın.
-4. Sol panelde QR kod ve bilgisayarın yerel IP adresi görünür.
+3. Windows veya Linux'ta PhoneCam Pro'yu başlatın.
+4. Eşleştirme panelinde QR kod ve bilgisayarın yerel IP adresi görünür.
 5. Android uygulamasında `QR ile eşleştir` düğmesine dokunun.
-6. Windows ekranındaki QR kodu tarayın. Kod üç dakika geçerli ve tek kullanımlıdır.
+6. Masaüstü ekranındaki QR kodu tarayın. Kod üç dakika geçerli ve tek kullanımlıdır.
 7. Android'de bilgisayar adı `Eşleşti` olarak görünmelidir.
 8. Kullanılacak kamerayı ve 720p veya 1080p profili seçin. 60 FPS yalnız kamera
    ile donanımsal encoder birlikte destekliyorsa gösterilir; ilk testte 30 FPS
    kullanın.
 9. `Webcam'i başlat` düğmesine dokunun.
 10. Android foreground-service bildiriminin göründüğünü doğrulayın.
-11. Windows orta panelinde canlı görüntü ve sağ panelde batarya/termal telemetri
+11. Masaüstü orta panelinde canlı görüntü ve sağ panelde batarya/termal telemetri
     görünmelidir.
 
 Yayın başladıktan sonra Android'deki `Ekranı kapat` düğmesi güvenli kullanım
 bilgisini gösterir. Android uygulamaların ekranı doğrudan kilitlemesine izin
 vermediği için ekranı fiziksel güç tuşuyla kapatın. Bildirim görünür kalır.
 
-Kamera değiştirmek için Android kamera listesini veya Windows'taki `Kamera
+Kamera değiştirmek için Android kamera listesini veya masaüstündeki `Kamera
 değiştir` düğmesini kullanabilirsiniz. Geçiş sırasında bağlantı yeniden kurulur
 ve son görüntü kısa süre korunabilir.
 
-Telefon yan tutulduğunda Windows'taki `90° saat yönünde çevir` düğmesine görüntü
+Telefon yan tutulduğunda masaüstündeki `90° saat yönünde çevir` düğmesine görüntü
 düzelene kadar basın; `Döndürmeyi sıfırla` ile 0 dereceye dönün. Bu dönüş OBS
 çıkışına da uygulanır. `Flaşı aç` yalnız aktif lens Camera2 üzerinden torch
 destekliyorsa çalışır; ön kamera gibi desteklenmeyen lenslerde açıklayıcı hata
@@ -308,7 +344,22 @@ yayın sırasında Windows veya Android bildiriminden sessize alabilirsiniz.
 
 ## OBS Studio kurulumu
 
-1. Önce PhoneCam Windows önizlemesinde görüntünün geldiğini doğrulayın.
+Önerilen v0.6 yolu native eklentidir:
+
+1. PhoneCam Windows/Linux önizlemesinde görüntünün geldiğini doğrulayın.
+2. Linux'ta eklenti paketini kurun:
+
+   ```bash
+   sudo tar -xzf artifacts/obs-plugin-linux/PhoneCam-Pro-OBS-Plugin-Linux-x64-v0.1.0.tar.gz -C /
+   ```
+
+3. OBS'yi yeniden başlatıp `Kaynaklar > + > PhoneCam Pro` seçin.
+4. Video `5600`, ses `5602` varsayılanlarını kullanın.
+
+Eklenti pairing/TLS işlemini kendi içinde tekrarlamaz; güvenli companion alıcısı
+açık olmalıdır. Eklenti yoksa aşağıdaki Media Source fallback'i kullanılabilir:
+
+1. Önce PhoneCam önizlemesinde görüntünün geldiğini doğrulayın.
 2. OBS Studio'yu açın.
 3. `Sources / Kaynaklar` alanında `+` düğmesine basın.
 4. `Media Source / Medya Kaynağı` seçin.
@@ -320,7 +371,7 @@ yayın sırasında Windows veya Android bildiriminden sessize alabilirsiniz.
    udp://127.0.0.1:5600
    ```
 
-8. Ayarları onaylayın. Gerekirse Windows uygulamasında `Keyframe iste` düğmesine
+8. Ayarları onaylayın. Gerekirse masaüstü uygulamasında `Keyframe iste` düğmesine
    basın.
 
 Telefon mikrofonu için ikinci bir `Media Source / Medya Kaynağı` oluşturun,
@@ -440,13 +491,20 @@ cd android-app
 ./gradlew test lint assembleDebug
 ```
 
-Windows tam doğrulama:
+Masaüstü tam doğrulama:
 
 ```powershell
 cd desktop-app
 dotnet restore PhoneCam.Pro.sln
 dotnet build PhoneCam.Pro.sln -c Debug
 dotnet test PhoneCam.Pro.sln -c Debug --no-build
+```
+
+Linux paketi ve OBS eklentisi:
+
+```bash
+DOTNET_COMMAND=dotnet packaging/linux/build-deb.sh
+packaging/obs-plugin/build-linux.sh
 ```
 
 Android application ID `android-app/gradle.properties` içindeki
@@ -468,12 +526,17 @@ android-app/
 
 desktop-app/
   PhoneCam.App/                         WPF uygulaması
+  PhoneCam.Linux/                       Avalonia Linux uygulaması
   PhoneCam.Core/                        protocol modelleri
   PhoneCam.Network/                     TLS receiver ve pairing
   PhoneCam.Media/                       FFmpeg decode/OBS relay
   PhoneCam.Security/                    certificate/DPAPI
   PhoneCam.Obs/                         OBS MVP adapter bilgisi
   PhoneCam.Tests/                       xUnit testleri
+
+obs-plugin/phonecam-pro/                native libobs kaynağı
+packaging/linux/                        Debian paketleme
+packaging/obs-plugin/                   Linux/Windows eklenti paketleme
 
 protocol/                               şema ve test vektörleri
 docs/                                   mimari ve ürün belgeleri
@@ -485,8 +548,9 @@ docs/                                   mimari ve ürün belgeleri
 - MVP transport TLS/TCP'dir; WebRTC jitter/NACK/congestion control henüz yoktur.
 - FFmpeg zorunlu harici runtime dependency'dir.
 - Gerçek Windows Media Foundation sanal kamerası implement edilmedi.
-- Telefon mikrofonu ayrı OBS Opus/Ogg kaynağıdır; tam A/V senkronu ve sistem sanal
-  mikrofonu henüz yoktur. USB, manuel kontroller, installer/signing ve otomatik
+- Native OBS eklentisi video/sesi tek source altında toplar ama companion
+  uygulamaya bağlıdır; tam A/V senkronu ve sistem sanal mikrofonu henüz yoktur.
+  USB, manuel kontroller, installer signing ve otomatik
   güncelleme de bu MVP'de bulunmaz.
 - Gecikme ve uzun kullanım hedefleri fiziksel cihaz matrisiyle doğrulanmamıştır.
 
@@ -500,6 +564,7 @@ Tam liste: [docs/known-limitations.md](docs/known-limitations.md).
 - [Termal koruma](docs/thermal-protection.md)
 - [Windows sanal kamera planı](docs/virtual-camera.md)
 - [OBS entegrasyonu](docs/obs-integration.md)
+- [Linux uygulaması](docs/linux-app.md)
 - [Test stratejisi](docs/testing-strategy.md)
 - [Faz 3–5 MVP raporu](docs/reports/phase-3-5-mvp.md)
 

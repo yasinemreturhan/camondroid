@@ -1,0 +1,10 @@
+Package: phonecam-pro
+Version: 0.6.0~mvp
+Section: video
+Priority: optional
+Architecture: amd64
+Maintainer: PhoneCam Pro
+Depends: libx11-6, libice6, libsm6, libfontconfig1, ffmpeg
+Description: Use an Android phone as a secure low-latency webcam receiver
+ PhoneCam Pro Linux receives paired Android camera and microphone streams,
+ displays telemetry and preview, and relays localhost media to OBS Studio.

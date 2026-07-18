@@ -56,6 +56,15 @@ public sealed class PhoneCamServer : IAsyncDisposable
     public PairingOffer CreatePairingOffer(TimeSpan? lifetime = null) => _offers.Create(
         PairingOfferManager.FindLocalIpv4(), Port, _identity.CertificateSha256, lifetime);
 
+    public PairingOffer CreatePairingOffer(string advertisedHost, TimeSpan? lifetime = null)
+    {
+        if (!IPAddress.TryParse(advertisedHost, out var address) || address.AddressFamily != AddressFamily.InterNetwork)
+            throw new ArgumentException("Pairing host must be a valid IPv4 address.", nameof(advertisedHost));
+        if (IPAddress.IsLoopback(address))
+            throw new ArgumentException("Pairing host cannot be a loopback address.", nameof(advertisedHost));
+        return _offers.Create(address.ToString(), Port, _identity.CertificateSha256, lifetime);
+    }
+
     public async ValueTask SendControlAsync(ControlMessage control, CancellationToken cancellationToken = default)
     {
         ProtocolConnection? connection;

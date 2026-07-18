@@ -15,8 +15,11 @@
 - Telefon mikrofonu 48 kHz mono PCM olarak TLS üzerinden taşınır ve Windows'ta
   OBS için ayrı bir Opus/Ogg UDP kaynağına çevrilir. Telefonda native Opus encode,
   tam zaman damgalı A/V senkronu ve Windows sistem sanal mikrofonu henüz yoktur.
-- USB, manual camera controls, mDNS, OEM yardım ekranları, diagnostics paketi,
+- Manual camera controls, mDNS, OEM yardım ekranları, diagnostics paketi,
   installer/signing ve auto-update MVP adayında yoktur.
+- USB tethering/IP adaptör seçimi vardır ancak fiziksel OEM/driver matrisi henüz
+  tamamlanmadı. Uygulama tethering'i programatik açmaz; USB etiketi interface
+  adına dayalı tahmindir. AOA/direct bulk transport henüz yoktur.
 - Android streaming sırasında yerel canlı preview fan-out yoktur; kamera servisin
   tek sahipliğindedir. UI bağlantı/telemetri durumunu göstermeye devam eder.
 - 60 FPS yalnız Camera2 çıkış süresi, FPS aralığı ve donanımsal H.264 encoder

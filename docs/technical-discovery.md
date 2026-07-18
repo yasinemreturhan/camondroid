@@ -18,6 +18,9 @@ sınırlarını ve seçilmeyen alternatifleri görünür kılar.
 | Windows MVP medya | FFmpeg process adapter + WPF BGRA preview + localhost MPEG-TS | Linux'ta cross-build edilebilir dikey dilim; FFmpeg açık runtime dependency |
 | Sanal kamera | Windows 11 `MFCreateVirtualCamera`, current-user system lifetime | Kernel driver olmadan sistemce enumerate edilen resmi yol |
 | USB üretim | Önce USB tethering/RNDIS üzerinde aynı güvenli IP protokolü; AOA spike | Aynı transport ve güvenlik katmanını yeniden kullanır, driver yükünü azaltır |
+| Üretim medya standardı | Pinned native WebRTC; mevcut TLS yalnız pairing/signaling ve fallback | Wi-Fi freeze, congestion, NACK/PLI, A/V sync ve iOS ortaklığı |
+| iOS | AVFoundation + VideoToolbox/WebRTC; foreground-only kamera | Public API sınırlarına uygun ortak receiver protokolü |
+| Çoklu kamera | Önce çoklu telefon/session; sonra capability-gated concurrent lens | Arıza izolasyonu ve OBS/virtual-camera slot modeli |
 
 ## Camera2 ve fiziksel lensler
 
@@ -206,6 +209,16 @@ seçmeden public release yapılmaz.
 - [ ] Seçilecek libwebrtc commit için Android/Windows reproducible build spike yap.
 - [ ] USB tethering ve AOA için aynı cihazlarda gecikme/ısı ölçümü yap.
 - [ ] Ürün lisansını ve codec patent dağıtım politikasını hukukla onayla.
+
+## 2026-07-18 genişleme kararı
+
+USB/IP ilk dikey dilimi, iOS uygulanabilirliği ve çoklu kamera sınırları yeniden
+doğrulandı. Ayrıntılar:
+
+- [Medya transport evrimi](transport-evolution.md)
+- [iOS uygulanabilirlik planı](ios-feasibility.md)
+- [Çoklu kamera mimarisi](multi-camera.md)
+- [USB transport](usb-transport.md)
 
 Son beş madde fiziksel cihaz/Windows build ve ürün sahibi kararı gerektiren Faz 1
 çıkış kapılarıdır; kodla varmış gibi işaretlenmez.

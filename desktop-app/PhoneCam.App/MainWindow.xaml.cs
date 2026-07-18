@@ -33,10 +33,12 @@ public partial class MainWindow : Window
     private long _previousDecodedFrames;
     private long _previousPresentedFrames;
     private long _previousSupersededFrames;
+    private bool _refreshingPairingAddresses;
 
     public MainWindow()
     {
         InitializeComponent();
+        RefreshPairingAddresses();
         ObsUrlText.Text = ObsIntegration.MediaSourceUrl;
         ObsAudioUrlText.Text = ObsIntegration.AudioSourceUrl;
         ObsStatusText.Text = ObsIntegration.IsObsRunning() ? "OBS çalışıyor" : "OBS çalışmıyor";
@@ -224,9 +226,31 @@ public partial class MainWindow : Window
     private void ShowNewPairingOffer()
     {
         if (_server is null) return;
-        var offer = _server.CreatePairingOffer();
+        var offer = PairingAddressBox.SelectedItem is PairingNetworkCandidate candidate
+            ? _server.CreatePairingOffer(candidate.Address)
+            : _server.CreatePairingOffer();
         PairingQrImage.Source = CreateQrImage(offer.ToUri());
-        PairingText.Text = $"Sunucu: {offer.Host}:{offer.Port}\nSüre sonu: {offer.ExpiresAt.ToLocalTime():HH:mm:ss}";
+        var link = PairingAddressBox.SelectedItem is PairingNetworkCandidate selected
+            ? selected.DisplayName
+            : "Otomatik adres";
+        PairingText.Text = $"{link}\nSunucu: {offer.Host}:{offer.Port}\nSüre sonu: {offer.ExpiresAt.ToLocalTime():HH:mm:ss}";
+    }
+
+    private void RefreshPairingAddresses()
+    {
+        _refreshingPairingAddresses = true;
+        try
+        {
+            var previousAddress = (PairingAddressBox.SelectedItem as PairingNetworkCandidate)?.Address;
+            var candidates = PairingNetworkInterfaces.EnumerateIpv4();
+            PairingAddressBox.ItemsSource = candidates;
+            PairingAddressBox.SelectedItem = candidates.FirstOrDefault(candidate => candidate.Address == previousAddress)
+                ?? candidates.FirstOrDefault();
+        }
+        finally
+        {
+            _refreshingPairingAddresses = false;
+        }
     }
 
     private static BitmapImage CreateQrImage(string value)
@@ -245,6 +269,17 @@ public partial class MainWindow : Window
     }
 
     private void NewPairingCode_Click(object sender, RoutedEventArgs e) => ShowNewPairingOffer();
+
+    private void RefreshPairingAddresses_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshPairingAddresses();
+        ShowNewPairingOffer();
+    }
+
+    private void PairingAddressBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!_refreshingPairingAddresses && _server is not null) ShowNewPairingOffer();
+    }
 
     private async void SwitchCamera_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "switch_camera"));

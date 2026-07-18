@@ -1,9 +1,11 @@
 package com.phonecam.pro.feature.camera
 
 import android.Manifest
-import android.os.Build
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
+import android.os.Build
+import android.provider.Settings
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +62,8 @@ import com.phonecam.pro.service.streaming.StreamingServiceState
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.util.Locale
+
+private const val TETHER_SETTINGS_ACTION = "android.settings.TETHER_SETTINGS"
 
 @Composable
 fun CameraPrototypeRoute(viewModel: CameraPrototypeViewModel = viewModel()) {
@@ -144,6 +148,13 @@ fun CameraPrototypeRoute(viewModel: CameraPrototypeViewModel = viewModel()) {
                     microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
+            onOpenUsbSettings = {
+                runCatching {
+                    context.startActivity(Intent(TETHER_SETTINGS_ACTION))
+                }.onFailure {
+                    context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                }
+            },
         )
     }
 }
@@ -178,6 +189,7 @@ private fun CameraPrototypeScreen(
     onStartStreaming: () -> Unit,
     onStopStreaming: () -> Unit,
     onMicrophoneToggle: () -> Unit,
+    onOpenUsbSettings: () -> Unit,
 ) {
     Scaffold { contentPadding ->
         Column(
@@ -195,7 +207,7 @@ private fun CameraPrototypeScreen(
             ) {
                 Column {
                     Text("PhoneCam Pro", style = MaterialTheme.typography.headlineSmall)
-                    Text("Güvenli Wi-Fi MVP adayı", style = MaterialTheme.typography.bodySmall)
+                    Text("Güvenli Wi-Fi ve USB bağlantısı", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = onRefresh, enabled = !state.loading) { Text("Yenile") }
             }
@@ -208,6 +220,7 @@ private fun CameraPrototypeScreen(
                 onStartStreaming = onStartStreaming,
                 onStopStreaming = onStopStreaming,
                 onMicrophoneToggle = onMicrophoneToggle,
+                onOpenUsbSettings = onOpenUsbSettings,
             )
 
             state.errorMessage?.let {
@@ -270,6 +283,7 @@ private fun PairingAndStreamingCard(
     onStartStreaming: () -> Unit,
     onStopStreaming: () -> Unit,
     onMicrophoneToggle: () -> Unit,
+    onOpenUsbSettings: () -> Unit,
 ) {
     val streamActive = state.streamingServiceState !is StreamingServiceState.Idle &&
         state.streamingServiceState !is StreamingServiceState.Error &&
@@ -286,6 +300,14 @@ private fun PairingAndStreamingCard(
             OutlinedButton(onClick = onMicrophoneToggle, enabled = !streamActive) {
                 Text(if (state.microphoneEnabled) "Telefon mikrofonu: açık" else "Telefon mikrofonu: kapalı")
             }
+            OutlinedButton(onClick = onOpenUsbSettings, enabled = !streamActive) {
+                Text("USB tethering ayarını aç")
+            }
+            Text(
+                "Kablolu kullanım: USB kablosunu takın, USB tethering'i açın; bilgisayarda adaptörleri " +
+                    "yenileyip USB satırını seçin ve yeni QR kodunu tarayın. ADB gerekmez.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.pairedComputer == null) {
                     Button(onClick = onPair, enabled = !state.pairingInProgress) {

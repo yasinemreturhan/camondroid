@@ -21,12 +21,19 @@
         <TextBlock x:Name="PhoneText" Text="Henüz bağlı cihaz yok" Foreground="#AFC0D0" TextWrapping="Wrap" />
         <Separator Margin="0,16" Background="#394657" />
         <TextBlock Text="Yeni telefon ekle" FontWeight="SemiBold" />
+        <TextBlock Text="Bağlantı yolu" Foreground="#AFC0D0" Margin="0,10,0,4" />
+        <ComboBox x:Name="PairingAddressBox"
+                  DisplayMemberPath="DisplayName"
+                  SelectionChanged="PairingAddressBox_SelectionChanged" />
+        <Button Content="Wi-Fi/USB adaptörlerini yenile"
+                Click="RefreshPairingAddresses_Click"
+                Margin="0,6,0,2" />
         <Border Background="White" Padding="8" Margin="0,10" HorizontalAlignment="Left">
-          <Image x:Name="PairingQrImage" Width="190" Height="190" Stretch="Uniform" />
+          <Image x:Name="PairingQrImage" Width="170" Height="170" Stretch="Uniform" />
         </Border>
         <TextBlock x:Name="PairingText" Foreground="#AFC0D0" TextWrapping="Wrap" />
         <Button Content="Yeni eşleştirme kodu" Click="NewPairingCode_Click" />
-        <TextBlock Text="QR yalnızca 3 dakika ve tek bağlantı için geçerlidir." Foreground="#7F93A8" FontSize="12" TextWrapping="Wrap" Margin="4,8" />
+        <TextBlock Text="USB için telefonda USB tethering'i açın, adaptörleri yenileyip USB satırını seçin. QR yalnızca 3 dakika ve tek bağlantı için geçerlidir." Foreground="#7F93A8" FontSize="12" TextWrapping="Wrap" Margin="4,8" />
       </StackPanel>
     </Border>
 

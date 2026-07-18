@@ -81,6 +81,7 @@ yüklenmiş değildir.
 - .NET 8/Avalonia Linux önizlemesi, telemetri ve kamera kontrolleri
 - OBS için `udp://127.0.0.1:5600` yerel MPEG-TS Media Source çıkışı
 - Video ve sesi tek kaynakta birleştiren native `PhoneCam Pro` OBS eklentisi
+- Wi-Fi/USB tethering adaptör seçimi; ADB gerektirmeyen kablolu IP bağlantısı
 
 ## Sistem gereksinimleri
 
@@ -342,6 +343,18 @@ gösterilir.
 Telefon mikrofonu kullanılacaksa Android'de yayın başlamadan önce etkinleştirin;
 yayın sırasında Windows veya Android bildiriminden sessize alabilirsiniz.
 
+### USB kabloyla bağlanma
+
+1. Data destekli USB kablosunu takın.
+2. Android uygulamasında `USB tethering ayarını aç` düğmesine basıp sistem
+   ayarından USB tethering'i etkinleştirin.
+3. Windows/Linux uygulamasında `Wi-Fi/USB adaptörlerini yenile` düğmesine basın.
+4. `USB (tahmini)` satırındaki IP'yi doğrulayıp seçin ve yeni QR'ı tarayın.
+
+Bu yol ADB veya geliştirici seçenekleri istemez. İlk sürüm mevcut güvenli
+TLS/TCP transport'u USB ağı üzerinden taşır; WebRTC geçiş planı
+[transport-evolution.md](docs/transport-evolution.md) belgesindedir.
+
 ## OBS Studio kurulumu
 
 Önerilen v0.6 yolu native eklentidir:
@@ -550,7 +563,7 @@ docs/                                   mimari ve ürün belgeleri
 - Gerçek Windows Media Foundation sanal kamerası implement edilmedi.
 - Native OBS eklentisi video/sesi tek source altında toplar ama companion
   uygulamaya bağlıdır; tam A/V senkronu ve sistem sanal mikrofonu henüz yoktur.
-  USB, manuel kontroller, installer signing ve otomatik
+  Manuel kontroller, direct AOA USB, installer signing ve otomatik
   güncelleme de bu MVP'de bulunmaz.
 - Gecikme ve uzun kullanım hedefleri fiziksel cihaz matrisiyle doğrulanmamıştır.
 
@@ -565,6 +578,9 @@ Tam liste: [docs/known-limitations.md](docs/known-limitations.md).
 - [Windows sanal kamera planı](docs/virtual-camera.md)
 - [OBS entegrasyonu](docs/obs-integration.md)
 - [Linux uygulaması](docs/linux-app.md)
+- [Transport evrimi](docs/transport-evolution.md)
+- [iOS uygulanabilirliği](docs/ios-feasibility.md)
+- [Çoklu kamera mimarisi](docs/multi-camera.md)
 - [Test stratejisi](docs/testing-strategy.md)
 - [Faz 3–5 MVP raporu](docs/reports/phase-3-5-mvp.md)
 

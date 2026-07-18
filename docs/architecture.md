@@ -94,5 +94,11 @@ OBS geçişi yalnız loopback'tir.
 - `PhoneCam.Media`: FFmpeg yerine native Media Foundation/D3D11 decoder
 - `PhoneCam.VirtualCamera`: C++/WinRT `MFCreateVirtualCamera`
 - USB tethering: aynı auth/framing'in farklı route üzerinden kullanımı
+- `DeviceRegistry`/`DeviceSession`: tek bağlantıdan izole çoklu telefon actor'larına geçiş
+- `MediaHub`/`OutputSlot`: OBS ve sanal kamera için cihazdan bağımsız fan-out
+
+Üretim transport ve multi-camera hedef modeli için
+[transport-evolution.md](transport-evolution.md) ve [multi-camera.md](multi-camera.md)
+karar kayıtları bağlayıcıdır.
 
 Bu kapılar interface sınırıdır; mevcut depoda var olmayan capability sayılmaz.

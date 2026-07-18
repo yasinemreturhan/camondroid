@@ -8,6 +8,24 @@ kimlik ve versioned control/media transport adapter'ıdır. İlk spike mevcut PC
 Kullanıcı deneyimi/driver uyumluluğu fiziksel Windows/Android matrisiyle
 doğrulanmadan kesin seçim sayılmaz.
 
+## Uygulanan ilk USB/IP dilimi
+
+Masaüstü uygulaması artık aktif IPv4 adaptörlerini listeler ve RNDIS/NCM/USB adı
+taşıyan adaptörleri **USB (tahmini)** olarak öne alır. Bu etiket işletim sistemi
+metadata'sına dayalı tahmindir; kullanıcı gerçek adaptörü/IP'yi doğrular.
+
+1. Data destekli USB kablosunu tak.
+2. Android uygulamasındaki `USB tethering ayarını aç` düğmesini kullanıp sistem
+   ayarından USB tethering'i aç.
+3. Windows/Linux uygulamasında adaptörleri yenile ve USB satırını seç.
+4. Oluşan yeni QR'ı tara; normal şekilde yayını başlat.
+
+Uygulama tethering'i gizlice veya privileged API ile açmaz. Android'in public
+`TetheringManager` kontrol API'si yeni sürümlerde bile izin/provisioning sınırına
+sahiptir; son karar ve görünür ayar kullanıcıdadır. Kaynaklar:
+[Android Tethering module](https://source.android.com/docs/core/ota/modular-system/tethering),
+[TetheringManager](https://developer.android.com/reference/android/net/TetheringManager).
+
 ADB port forward yalnız geliştirici build'inde feature flag ile diagnostics
 aracıdır. Release uygulaması ADB veya developer options istemez.
 
@@ -40,3 +58,5 @@ kullanıcı kablo/şarj önerisi alır; Emergency her durumda kapatır.
 - Aynı eşleşme kimliğinin Wi-Fi↔USB transport geçişi
 
 Android referansı: https://developer.android.com/develop/connectivity/usb/accessory
+
+Transport'un WebRTC'ye geçiş kararı: [transport-evolution.md](transport-evolution.md).

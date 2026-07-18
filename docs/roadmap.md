@@ -35,13 +35,20 @@ status placeholder, current-user registration ve OBS/Zoom/Teams/Discord testleri
 
 ### Faz 7 — USB
 
-Önce USB tethering üzerinde aynı güvenli transport; AOA spike, reconnect ve
-şarj kaynaklı thermal policy.
+USB tethering adaptör seçimi ve sistem ayarı yönlendirmesi geliştirme ağacında
+başladı. Sonraki kapılar fiziksel Windows/Linux/Android matrisi, route-change
+reconnect, WebRTC ölçümü; ardından ayrı AOA spike ve şarj kaynaklı thermal policy.
 
 ### Faz 8–10
 
 OBS WebSocket/telemetri dock; capability-gated focus/ISO/shutter/WB/OIS/EIS; WebRTC Opus
 ve zaman damgalı A/V senkronu; diagnostics; APK/AAB/Windows installer,
 signing/update, SBOM ve gizlilik politikası.
+
+### Faz 11 — iOS ve çoklu cihaz
+
+Android WebRTC transport stabilize olduktan sonra Swift/AVFoundation iOS
+foreground istemcisi. Önce 2–4 bağımsız telefon session'ı ve OBS device selector;
+aynı telefonda concurrent lens yalnız ayrı capability/thermal modülü.
 
 Hiçbir açık faz, klasör veya README bulunduğu için tamamlanmış sayılmaz.

@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using PhoneCam.Core;
@@ -42,15 +40,12 @@ public sealed class PairingOfferManager
 
     public static string FindLocalIpv4()
     {
-        var addresses = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(network => network.OperationalStatus == OperationalStatus.Up &&
-                              network.NetworkInterfaceType is not NetworkInterfaceType.Loopback)
-            .SelectMany(network => network.GetIPProperties().UnicastAddresses)
-            .Select(address => address.Address)
-            .Where(address => address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address))
-            .ToArray();
-        return addresses.FirstOrDefault(IsPrivate)?.ToString()
-            ?? addresses.FirstOrDefault()?.ToString()
+        var candidates = PairingNetworkInterfaces.EnumerateIpv4();
+        return candidates.FirstOrDefault(candidate =>
+                   PairingNetworkInterfaces.IsPrivate(IPAddress.Parse(candidate.Address)) &&
+                   candidate.LinkKind != PairingLinkKind.Virtual)?.Address
+            ?? candidates.FirstOrDefault(candidate => candidate.LinkKind != PairingLinkKind.Virtual)?.Address
+            ?? candidates.FirstOrDefault()?.Address
             ?? "127.0.0.1";
     }
 
@@ -62,9 +57,4 @@ public sealed class PairingOfferManager
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static bool IsPrivate(IPAddress address)
-    {
-        var bytes = address.GetAddressBytes();
-        return bytes[0] == 10 || bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31;
-    }
 }

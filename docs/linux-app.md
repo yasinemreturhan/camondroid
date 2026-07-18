@@ -31,6 +31,11 @@ dağıtımın `ffmpeg` paketini bağımlılık olarak kurar.
 4. Android uygulamasından ekrandaki tek kullanımlık QR kodu tarayın.
 5. Eşleşme tamamlanınca Android'de kamerayı ve profili seçip yayını başlatın.
 
+USB kablolu kullanımda Android sistem ayarından USB tethering'i açın, Linux
+uygulamasında `Wi-Fi/USB adaptörlerini yenile` seçeneğine basın ve
+`USB (tahmini)` olarak listelenen kablo adaptörünü seçin. Etiket interface adına
+dayalıdır; QR üretmeden önce IP'yi doğrulayın.
+
 Örneğin yerel ağınız `192.168.1.0/24` ise UFW kuralı:
 
 ```bash

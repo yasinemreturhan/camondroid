@@ -24,6 +24,7 @@ public sealed class MainWindow : Window
     private readonly Image _preview = new() { Stretch = Stretch.Uniform };
     private readonly Image _pairingQr = new() { Width = 220, Height = 220, Stretch = Stretch.Uniform };
     private readonly TextBox _host = new() { Text = PairingOfferManager.FindLocalIpv4() };
+    private readonly ComboBox _networkCandidates = new();
     private readonly TextBlock _pairingText = Label("Alıcı başlatılıyor…");
     private readonly TextBlock _connectionText = Label("Telefon bekleniyor");
     private readonly TextBlock _videoText = Label("Video yapılandırması bekleniyor");
@@ -61,6 +62,7 @@ public sealed class MainWindow : Window
         MinHeight = 680;
         Background = Brush.Parse("#0D1117");
         Content = BuildLayout();
+        RefreshNetworkCandidates();
         _microphoneButton.IsEnabled = false;
         Opened += async (_, _) => await StartReceiverAsync();
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
@@ -80,12 +82,19 @@ public sealed class MainWindow : Window
         var pairing = Section(
             Header("EŞLEŞTİRME"),
             _connectionText,
-            Label("Telefonla aynı ağdaki IPv4 adresi:"),
+            Label("Wi-Fi veya USB tethering adaptörü:"),
+            _networkCandidates,
+            ActionButton("Wi-Fi/USB adaptörlerini yenile", (_, _) =>
+            {
+                RefreshNetworkCandidates();
+                ShowNewPairingOffer();
+            }),
+            Label("QR'da yayınlanacak IPv4 adresi:"),
             _host,
             ActionButton("Yeni QR oluştur", (_, _) => ShowNewPairingOffer()),
             _pairingQr,
             _pairingText,
-            Label("QR üç dakika ve tek eşleştirme için geçerlidir."));
+            Label("USB için telefonda USB tethering'i açın. QR üç dakika ve tek eşleştirme için geçerlidir."));
         Grid.SetColumn(pairing, 0);
         root.Children.Add(pairing);
 
@@ -232,6 +241,26 @@ public sealed class MainWindow : Window
         {
             _statusText.Text = exception.Message;
         }
+    }
+
+    private void RefreshNetworkCandidates()
+    {
+        _networkCandidates.SelectionChanged -= NetworkCandidateChanged;
+        var previousAddress = (_networkCandidates.SelectedItem as PairingNetworkCandidate)?.Address;
+        var candidates = PairingNetworkInterfaces.EnumerateIpv4();
+        _networkCandidates.ItemsSource = candidates;
+        _networkCandidates.SelectedItem = candidates.FirstOrDefault(candidate => candidate.Address == previousAddress)
+            ?? candidates.FirstOrDefault();
+        if (_networkCandidates.SelectedItem is PairingNetworkCandidate selected)
+            _host.Text = selected.Address;
+        _networkCandidates.SelectionChanged += NetworkCandidateChanged;
+    }
+
+    private void NetworkCandidateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_networkCandidates.SelectedItem is not PairingNetworkCandidate selected) return;
+        _host.Text = selected.Address;
+        if (_server is not null) ShowNewPairingOffer();
     }
 
     private async Task ConfigureVideoAsync(VideoConfig config)

@@ -1,9 +1,24 @@
+using System.Net.NetworkInformation;
 using PhoneCam.Security;
 
 namespace PhoneCam.Tests;
 
 public sealed class SecurityTests
 {
+    [Theory]
+    [InlineData(NetworkInterfaceType.Ethernet, "USB Ethernet", "Remote NDIS Adapter", PairingLinkKind.Usb)]
+    [InlineData(NetworkInterfaceType.Wireless80211, "Wi-Fi", "Intel Wireless", PairingLinkKind.Wifi)]
+    [InlineData(NetworkInterfaceType.Ethernet, "vEthernet (WSL)", "Hyper-V Adapter", PairingLinkKind.Virtual)]
+    [InlineData(NetworkInterfaceType.Ethernet, "Ethernet", "Intel I225", PairingLinkKind.Ethernet)]
+    public void PairingInterfaceClassificationIsExplicit(
+        NetworkInterfaceType type,
+        string name,
+        string description,
+        PairingLinkKind expected)
+    {
+        Assert.Equal(expected, PairingNetworkInterfaces.Classify(type, name, description));
+    }
+
     [Fact]
     public void DefaultDesktopDataDirectoryIsRooted()
     {

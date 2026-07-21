@@ -38,6 +38,8 @@ public sealed class PhoneCamServer : IAsyncDisposable, ISignalingTransport, IMed
     public event Action<ProtocolFrame>? AudioPcmReceived;
     public event Action<WireError>? RemoteError;
     public event Action<DeviceTelemetry>? TelemetryReceived;
+    public event Action<SdpMessage>? SdpOfferReceived;
+    public event Action<IceCandidateMessage>? IceCandidateReceived;
     public event Action<Exception>? ServerError;
 
     public int Port { get; private set; }
@@ -72,6 +74,22 @@ public sealed class PhoneCamServer : IAsyncDisposable, ISignalingTransport, IMed
         if (connection is null) throw new InvalidOperationException("No authenticated phone is connected.");
         await connection.WriteAsync(ProtocolFrame.Json(ProtocolFrameType.Control, control), cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async ValueTask SendSdpAnswerAsync(string sdp, CancellationToken cancellationToken = default)
+    {
+        ProtocolConnection? connection;
+        lock (_activeGate) connection = _activeConnection;
+        if (connection is null) throw new InvalidOperationException("No authenticated phone is connected.");
+        await connection.WriteAsync(WebRtcSignalingCodec.AnswerFrame(sdp), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask SendIceCandidateAsync(IceCandidateMessage candidate, CancellationToken cancellationToken = default)
+    {
+        ProtocolConnection? connection;
+        lock (_activeGate) connection = _activeConnection;
+        if (connection is null) throw new InvalidOperationException("No authenticated phone is connected.");
+        await connection.WriteAsync(WebRtcSignalingCodec.IceCandidateFrame(candidate), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
@@ -228,6 +246,12 @@ public sealed class PhoneCamServer : IAsyncDisposable, ISignalingTransport, IMed
                         break;
                     case ProtocolFrameType.AudioPcm:
                         AudioPcmReceived?.Invoke(frame);
+                        break;
+                    case ProtocolFrameType.SdpOffer:
+                        SdpOfferReceived?.Invoke(WebRtcSignalingCodec.DecodeSdp(frame));
+                        break;
+                    case ProtocolFrameType.IceCandidate:
+                        IceCandidateReceived?.Invoke(WebRtcSignalingCodec.DecodeIceCandidate(frame));
                         break;
                     case ProtocolFrameType.Ping:
                         await connection.WriteAsync(

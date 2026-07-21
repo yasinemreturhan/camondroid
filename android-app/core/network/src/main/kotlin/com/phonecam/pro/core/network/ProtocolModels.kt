@@ -20,7 +20,10 @@ enum class ProtocolFrameType(val wireValue: Int) {
     PING(30),
     PONG(31),
     ERROR(40),
-    END(41);
+    END(41),
+    SDP_OFFER(50),
+    SDP_ANSWER(51),
+    ICE_CANDIDATE(52);
 
     companion object {
         fun fromWireValue(value: Int): ProtocolFrameType = entries.firstOrNull { it.wireValue == value }
@@ -119,6 +122,20 @@ data class WireError(
     val code: String,
     val message: String,
     val retryable: Boolean,
+)
+
+@Serializable
+data class WireSdp(
+    val version: Int = PROTOCOL_VERSION,
+    val sdp: String,
+)
+
+@Serializable
+data class WireIceCandidate(
+    val version: Int = PROTOCOL_VERSION,
+    val sdpMid: String?,
+    val sdpMLineIndex: Int,
+    val candidate: String,
 )
 
 class ProtocolException(message: String) : Exception(message)

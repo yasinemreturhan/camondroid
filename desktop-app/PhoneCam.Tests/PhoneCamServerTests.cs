@@ -142,7 +142,7 @@ public sealed class PhoneCamServerTests
         }
     }
 
-    private static async Task<ProtocolConnection> ConnectAsync(int port, CancellationToken cancellationToken)
+    internal static async Task<ProtocolConnection> ConnectAsync(int port, CancellationToken cancellationToken)
     {
         var tcp = new TcpClient { NoDelay = true };
         await tcp.ConnectAsync("127.0.0.1", port, cancellationToken);
@@ -153,7 +153,7 @@ public sealed class PhoneCamServerTests
         return new ProtocolConnection(ssl);
     }
 
-    private static X509Certificate2 CreateCertificate()
+    internal static X509Certificate2 CreateCertificate()
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest("CN=PhoneCam Test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

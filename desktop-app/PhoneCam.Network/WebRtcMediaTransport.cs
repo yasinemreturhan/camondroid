@@ -1,0 +1,103 @@
+using PhoneCam.Core;
+using SIPSorcery.Net;
+using SIPSorceryMedia.Abstractions;
+
+namespace PhoneCam.Network;
+
+/// <summary>
+/// Media transport backed by a real WebRTC <see cref="RTCPeerConnection"/> (SIPSorcery),
+/// implementing the same <see cref="IMediaTransport"/> contract as <c>Pcp1Transport</c> so
+/// existing consumers (e.g. MainWindow's VideoNalReceived wiring) do not change when the
+/// media transport is swapped (T2 spike, see docs/transport-evolution.md). Video only for
+/// this spike: audio still needs an Opus encoder added to the Android capture pipeline
+/// before it can ride RTP instead of PCP1's raw PCM frames.
+/// </summary>
+public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
+{
+    private const int VideoPayloadId = 102;
+    private const int VideoClockRateHz = 90000;
+
+    private readonly RTCPeerConnection _peerConnection;
+
+    public event Action<ProtocolFrame>? VideoNalReceived;
+#pragma warning disable CS0067 // audio needs an Opus encoder on the Android side before this spike can wire it
+    public event Action<ProtocolFrame>? AudioPcmReceived;
+#pragma warning restore CS0067
+    public event Action<RTCIceCandidate>? LocalIceCandidateGathered;
+
+    public WebRtcMediaTransport(RTCConfiguration? configuration = null)
+    {
+        _peerConnection = new RTCPeerConnection(configuration ?? new RTCConfiguration());
+        var videoFormat = new VideoFormat(VideoCodecsEnum.H264, VideoPayloadId, VideoClockRateHz, string.Empty);
+        _peerConnection.addTrack(new MediaStreamTrack(videoFormat, MediaStreamStatusEnum.RecvOnly));
+        _peerConnection.OnVideoFrameReceived += (_, _, payload, _) =>
+            VideoNalReceived?.Invoke(new ProtocolFrame(ProtocolFrameType.VideoNal, H264AnnexB.DetectFlags(payload), 0, 0, payload));
+        _peerConnection.onicecandidate += candidate =>
+        {
+            if (candidate is not null) LocalIceCandidateGathered?.Invoke(candidate);
+        };
+    }
+
+    public RTCPeerConnectionState ConnectionState => _peerConnection.connectionState;
+
+    /// <summary>Applies the phone's SDP offer and returns the answer to send back over signaling.</summary>
+    public async Task<string> CreateAnswerAsync(string remoteOfferSdp)
+    {
+        var offer = new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = remoteOfferSdp };
+        var setResult = _peerConnection.setRemoteDescription(offer);
+        if (setResult != SetDescriptionResultEnum.OK)
+            throw new ProtocolException($"Failed to apply remote SDP offer: {setResult}");
+        var answer = _peerConnection.createAnswer(new RTCAnswerOptions());
+        await _peerConnection.setLocalDescription(answer).ConfigureAwait(false);
+        return answer.sdp;
+    }
+
+    public void AddRemoteIceCandidate(IceCandidateMessage candidate) => _peerConnection.addIceCandidate(
+        new RTCIceCandidateInit
+        {
+            candidate = candidate.Candidate,
+            sdpMid = candidate.SdpMid,
+            sdpMLineIndex = (ushort)candidate.SdpMLineIndex,
+        });
+
+    public async ValueTask DisposeAsync()
+    {
+        _peerConnection.close();
+        await Task.CompletedTask;
+    }
+}
+
+/// <summary>Scans an Annex-B H.264 byte stream for NAL unit types relevant to PCP1's frame flags.</summary>
+public static class H264AnnexB
+{
+    public static ushort DetectFlags(byte[] annexB)
+    {
+        ushort flags = ProtocolFrameFlags.None;
+        var index = 0;
+        while (index + 3 < annexB.Length)
+        {
+            var startCodeLength = StartCodeLengthAt(annexB, index);
+            if (startCodeLength == 0)
+            {
+                index++;
+                continue;
+            }
+            var nalUnitOffset = index + startCodeLength;
+            if (nalUnitOffset >= annexB.Length) break;
+            var nalType = annexB[nalUnitOffset] & 0x1F;
+            if (nalType == 5) flags |= ProtocolFrameFlags.KeyFrame;
+            if (nalType is 7 or 8) flags |= ProtocolFrameFlags.CodecConfig;
+            index = nalUnitOffset;
+        }
+        return flags;
+    }
+
+    private static int StartCodeLengthAt(byte[] data, int index)
+    {
+        if (index + 4 <= data.Length && data[index] == 0 && data[index + 1] == 0 && data[index + 2] == 0 && data[index + 3] == 1)
+            return 4;
+        if (index + 3 <= data.Length && data[index] == 0 && data[index + 1] == 0 && data[index + 2] == 1)
+            return 3;
+        return 0;
+    }
+}

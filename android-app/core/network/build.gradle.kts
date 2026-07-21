@@ -20,5 +20,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    api(libs.webrtc.android)
     testImplementation(libs.junit)
 }

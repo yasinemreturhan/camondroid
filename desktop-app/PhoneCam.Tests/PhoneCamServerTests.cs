@@ -47,6 +47,101 @@ public sealed class PhoneCamServerTests
         Assert.Equal("Test PC", authAck.ComputerName);
     }
 
+    [Fact]
+    public async Task SignalingAndMediaEventsFireThroughAdapterInterfaces()
+    {
+        using var certificate = CreateCertificate();
+        var identity = new DesktopIdentity("computer-1", "Test PC", certificate);
+        var devices = new InMemoryPairedDeviceStore();
+        var offers = new PairingOfferManager();
+        await using var server = new PhoneCamServer(identity, devices, offers);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await server.StartAsync(0, timeout.Token);
+        var offer = offers.Create("127.0.0.1", server.Port, identity.CertificateSha256);
+
+        string token;
+        await using (var pairing = await ConnectAsync(server.Port, timeout.Token))
+        {
+            await pairing.WriteAsync(
+                ProtocolFrame.Json(
+                    ProtocolFrameType.PairRequest,
+                    new PairRequest(1, offer.Nonce, offer.OneTimeSecret, "phone-1", "Test Phone")),
+                timeout.Token);
+            token = (await pairing.ReadAsync(timeout.Token)).Deserialize<PairAck>().DeviceToken;
+        }
+
+        ISignalingTransport signaling = server;
+        IMediaTransport media = server;
+
+        var videoConfigured = new TaskCompletionSource<VideoConfig>();
+        var videoNalReceived = new TaskCompletionSource<ProtocolFrame>();
+        var audioPcmReceived = new TaskCompletionSource<ProtocolFrame>();
+        var telemetryReceived = new TaskCompletionSource<DeviceTelemetry>();
+        signaling.VideoConfigured += config => videoConfigured.TrySetResult(config);
+        media.VideoNalReceived += frame => videoNalReceived.TrySetResult(frame);
+        media.AudioPcmReceived += frame => audioPcmReceived.TrySetResult(frame);
+        signaling.TelemetryReceived += telemetry => telemetryReceived.TrySetResult(telemetry);
+
+        await using var authenticated = await ConnectAsync(server.Port, timeout.Token);
+        await authenticated.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-1", token, "Test Phone")),
+            timeout.Token);
+        Assert.True((await authenticated.ReadAsync(timeout.Token)).Deserialize<AuthAck>().Accepted);
+
+        var controlReceived = new TaskCompletionSource<ProtocolFrame>();
+        var relay = ForwardFramesAsync(authenticated, controlReceived, timeout.Token);
+
+        await authenticated.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.VideoConfig, new VideoConfig("H264", 1280, 720, 30, 3_000)),
+            timeout.Token);
+        await authenticated.WriteAsync(
+            new ProtocolFrame(ProtocolFrameType.VideoNal, ProtocolFrameFlags.KeyFrame, 1, 1, [0, 0, 0, 1, 0x65]),
+            timeout.Token);
+        await authenticated.WriteAsync(
+            new ProtocolFrame(ProtocolFrameType.AudioPcm, ProtocolFrameFlags.None, 1, 1, [1, 2, 3, 4]),
+            timeout.Token);
+        await authenticated.WriteAsync(
+            ProtocolFrame.Json(
+                ProtocolFrameType.Telemetry,
+                new DeviceTelemetry(80, false, "NONE", null, false, 10, 0, 0)),
+            timeout.Token);
+
+        await signaling.SendControlAsync(new ControlMessage(1, "request_keyframe"), timeout.Token);
+
+        Assert.Equal(1280, (await videoConfigured.Task).Width);
+        Assert.Equal(0x65, (await videoNalReceived.Task).Payload[^1]);
+        Assert.Equal(4, (await audioPcmReceived.Task).Payload[3]);
+        Assert.Equal(10, (await telemetryReceived.Task).EncodedFrames);
+        var control = (await controlReceived.Task).Deserialize<ControlMessage>();
+        Assert.Equal("request_keyframe", control.Type);
+
+        await relay;
+    }
+
+    private static async Task ForwardFramesAsync(
+        ProtocolConnection connection,
+        TaskCompletionSource<ProtocolFrame> controlReceived,
+        CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            ProtocolFrame frame;
+            try
+            {
+                frame = await connection.ReadAsync(cancellationToken);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            if (frame.Type == ProtocolFrameType.Control)
+            {
+                controlReceived.TrySetResult(frame);
+                return;
+            }
+        }
+    }
+
     private static async Task<ProtocolConnection> ConnectAsync(int port, CancellationToken cancellationToken)
     {
         var tcp = new TcpClient { NoDelay = true };

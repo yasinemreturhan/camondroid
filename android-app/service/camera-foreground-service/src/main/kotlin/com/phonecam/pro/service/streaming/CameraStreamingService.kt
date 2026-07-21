@@ -28,15 +28,19 @@ import com.phonecam.pro.core.network.AuthAck
 import com.phonecam.pro.core.network.AuthRequest
 import com.phonecam.pro.core.network.PinnedTlsClient
 import com.phonecam.pro.core.network.PhoneCamProtocolJson
-import com.phonecam.pro.core.network.ProtocolConnection
 import com.phonecam.pro.core.network.ProtocolFrame
-import com.phonecam.pro.core.network.ProtocolFrameFlags
 import com.phonecam.pro.core.network.ProtocolFrameType
 import com.phonecam.pro.core.network.WireControl
 import com.phonecam.pro.core.network.WireAudioConfig
 import com.phonecam.pro.core.network.WireError
 import com.phonecam.pro.core.network.WireTelemetry
 import com.phonecam.pro.core.network.WireVideoConfig
+import com.phonecam.pro.core.network.transport.AudioFramePacket
+import com.phonecam.pro.core.network.transport.MediaTransport
+import com.phonecam.pro.core.network.transport.Pcp1Transport
+import com.phonecam.pro.core.network.transport.SessionMetrics
+import com.phonecam.pro.core.network.transport.SignalingTransport
+import com.phonecam.pro.core.network.transport.VideoFramePacket
 import com.phonecam.pro.core.security.PairedComputer
 import com.phonecam.pro.core.security.PairedComputerStore
 import com.phonecam.pro.core.telemetry.AndroidTelemetryMonitor
@@ -74,7 +78,7 @@ class CameraStreamingService : Service() {
     private var criticalStopJob: Job? = null
     private var userStopped = false
     private var safetyStopped = false
-    private var activeConnection: ProtocolConnection? = null
+    private var activeTransport: Pcp1Transport? = null
     private var requestedCameraId = ""
     private var allowedCameraIds: List<String> = emptyList()
     private var requestedProfile = VideoProfile(VideoSize(1280, 720), 30)
@@ -82,10 +86,8 @@ class CameraStreamingService : Service() {
     private var requestedBitrateKbps = 3_000
     private var microphoneForegroundTypeActive = false
     private val microphoneEnabled = MutableStateFlow(false)
-    @Volatile private var reconnectAttempt = 0
     private var wakeLock: PowerManager.WakeLock? = null
-    private val encodedFrames = AtomicLong()
-    private val droppedFrames = AtomicLong()
+    private val metrics = SessionMetrics()
     private val lastQueueRecoveryNanos = AtomicLong()
 
     override fun onCreate() {
@@ -116,7 +118,7 @@ class CameraStreamingService : Service() {
     override fun onDestroy() {
         sessionJob?.cancel()
         criticalStopJob?.cancel()
-        activeConnection?.close()
+        activeTransport?.close()
         telemetryMonitor.close()
         cameraController.close()
         encoder.close()
@@ -186,7 +188,7 @@ class CameraStreamingService : Service() {
         var attempt = 0
         while (serviceScope.isActive && !userStopped && !safetyStopped) {
             val delaySeconds = RECONNECT_DELAYS_SECONDS[attempt.coerceAtMost(RECONNECT_DELAYS_SECONDS.lastIndex)]
-            reconnectAttempt = attempt
+            metrics.recordReconnectAttempt(attempt)
             StreamingServiceStateStore.update(StreamingServiceState.Connecting(pairing.computerName, attempt + 1))
             updateNotification(pairing, "Bağlanıyor · deneme ${attempt + 1}")
             try {
@@ -220,9 +222,10 @@ class CameraStreamingService : Service() {
             pairing.port,
             pairing.certificateSha256,
         )
-        activeConnection = connection
+        val transport = Pcp1Transport(connection)
+        activeTransport = transport
         try {
-            connection.write(
+            transport.send(
                 ProtocolFrame(
                     type = ProtocolFrameType.AUTH_REQUEST,
                     payload = json.encodeToString(
@@ -234,12 +237,12 @@ class CameraStreamingService : Service() {
                     ).encodeToByteArray(),
                 ),
             )
-            val ackFrame = connection.read()
+            val ackFrame = transport.receive()
             if (ackFrame.type != ProtocolFrameType.AUTH_ACK) error("Authentication response missing")
             val ack = json.decodeFromString<AuthAck>(ackFrame.payload.decodeToString())
             if (!ack.accepted) error("Desktop rejected authentication: ${ack.reason}")
 
-            connection.write(
+            transport.send(
                 ProtocolFrame(
                     type = ProtocolFrameType.VIDEO_CONFIG,
                     payload = json.encodeToString(
@@ -253,7 +256,7 @@ class CameraStreamingService : Service() {
                 ),
             )
             if (microphoneForegroundTypeActive) {
-                connection.write(
+                transport.send(
                     ProtocolFrame(
                         type = ProtocolFrameType.AUDIO_CONFIG,
                         payload = json.encodeToString(
@@ -266,26 +269,25 @@ class CameraStreamingService : Service() {
                     ),
                 )
             }
-            streamAuthenticatedSession(connection, pairing)
+            streamAuthenticatedSession(transport, transport, pairing)
         } finally {
-            activeConnection = null
-            connection.close()
+            activeTransport = null
+            transport.close()
         }
     }
 
     @SuppressLint("MissingPermission")
     private suspend fun streamAuthenticatedSession(
-        connection: ProtocolConnection,
+        signaling: SignalingTransport,
+        media: MediaTransport,
         pairing: PairedComputer,
     ) = coroutineScope {
-        encodedFrames.set(0)
-        droppedFrames.set(0)
-        val sequence = AtomicLong()
+        metrics.reset()
         val frameQueue = Channel<EncodedVideoFrame>(
             capacity = VIDEO_QUEUE_CAPACITY,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
             onUndeliveredElement = {
-                droppedFrames.incrementAndGet()
+                metrics.recordDroppedFrame()
                 requestQueueRecoveryKeyFrame()
             },
         )
@@ -306,39 +308,34 @@ class CameraStreamingService : Service() {
 
         val writer = launch {
             for (frame in frameQueue) {
-                val flags = (if (frame.keyFrame) ProtocolFrameFlags.KEY_FRAME else 0) or
-                    (if (frame.codecConfig) ProtocolFrameFlags.CODEC_CONFIG else 0)
-                connection.write(
-                    ProtocolFrame(
-                        type = ProtocolFrameType.VIDEO_NAL,
-                        flags = flags,
-                        timestampUs = frame.presentationTimeUs,
-                        sequence = sequence.incrementAndGet(),
+                media.sendVideoFrame(
+                    VideoFramePacket(
                         payload = frame.annexB,
+                        captureTimestampNanos = frame.captureTimestampNanos,
+                        presentationTimeUs = frame.presentationTimeUs,
+                        keyFrame = frame.keyFrame,
+                        codecConfig = frame.codecConfig,
                     ),
                 )
-                val count = encodedFrames.incrementAndGet()
+                val count = metrics.recordEncodedFrame()
                 if (count % requestedProfile.fps == 0L) publishStreamingState(pairing)
             }
         }
         val reader = launch {
-            while (isActive) handleInboundFrame(connection, connection.read())
+            while (isActive) handleInboundFrame(signaling, signaling.receive())
         }
         val telemetry = launch {
             while (isActive) {
-                sendTelemetry(connection)
+                sendTelemetry(signaling)
                 delay(TELEMETRY_INTERVAL_MILLIS)
             }
         }
         val audioWriter = launch {
-            val audioSequence = AtomicLong()
             for (frame in audioQueue) {
-                connection.write(
-                    ProtocolFrame(
-                        type = ProtocolFrameType.AUDIO_PCM,
-                        timestampUs = frame.timestampUs,
-                        sequence = audioSequence.incrementAndGet(),
+                media.sendAudioFrame(
+                    AudioFramePacket(
                         payload = frame.pcm16LittleEndian,
+                        captureTimestampNanos = frame.timestampUs * 1_000,
                     ),
                 )
             }
@@ -352,7 +349,7 @@ class CameraStreamingService : Service() {
                     throw cancelled
                 } catch (throwable: Throwable) {
                     microphoneEnabled.value = false
-                    connection.write(
+                    signaling.send(
                         ProtocolFrame(
                             type = ProtocolFrameType.ERROR,
                             payload = json.encodeToString(
@@ -384,9 +381,9 @@ class CameraStreamingService : Service() {
         }
     }
 
-    private suspend fun handleInboundFrame(connection: ProtocolConnection, frame: ProtocolFrame) {
+    private suspend fun handleInboundFrame(signaling: SignalingTransport, frame: ProtocolFrame) {
         when (frame.type) {
-            ProtocolFrameType.PING -> connection.write(
+            ProtocolFrameType.PING -> signaling.send(
                 ProtocolFrame(ProtocolFrameType.PONG, payload = frame.payload),
             )
             ProtocolFrameType.CONTROL -> {
@@ -402,7 +399,7 @@ class CameraStreamingService : Service() {
                     "set_torch" -> {
                         val enabled = control.torchEnabled ?: false
                         if (!cameraController.setTorch(enabled)) {
-                            connection.write(
+                            signaling.send(
                                 ProtocolFrame(
                                     type = ProtocolFrameType.ERROR,
                                     payload = json.encodeToString(
@@ -419,7 +416,7 @@ class CameraStreamingService : Service() {
                     "set_microphone" -> {
                         val enabled = control.microphoneEnabled ?: false
                         if (enabled && !microphoneForegroundTypeActive) {
-                            connection.write(
+                            signaling.send(
                                 ProtocolFrame(
                                     type = ProtocolFrameType.ERROR,
                                     payload = json.encodeToString(
@@ -443,9 +440,10 @@ class CameraStreamingService : Service() {
         }
     }
 
-    private suspend fun sendTelemetry(connection: ProtocolConnection) {
+    private suspend fun sendTelemetry(signaling: SignalingTransport) {
         val snapshot = telemetryMonitor.snapshot.value
-        connection.write(
+        val sessionSnapshot = metrics.snapshot()
+        signaling.send(
             ProtocolFrame(
                 type = ProtocolFrameType.TELEMETRY,
                 payload = json.encodeToString(
@@ -455,9 +453,9 @@ class CameraStreamingService : Service() {
                         thermalStatus = snapshot.status.name,
                         thermalHeadroom = snapshot.headroom,
                         powerSaveMode = snapshot.powerSaveMode,
-                        encodedFrames = encodedFrames.get(),
-                        droppedFrames = droppedFrames.get(),
-                        reconnectAttempt = reconnectAttempt,
+                        encodedFrames = sessionSnapshot.encodedFrames,
+                        droppedFrames = sessionSnapshot.droppedFrames,
+                        reconnectAttempt = sessionSnapshot.reconnectAttempt,
                     ),
                 ).encodeToByteArray(),
             ),
@@ -465,6 +463,7 @@ class CameraStreamingService : Service() {
     }
 
     private fun publishStreamingState(pairing: PairedComputer) {
+        val sessionSnapshot = metrics.snapshot()
         StreamingServiceStateStore.update(
             StreamingServiceState.Streaming(
                 pairing.computerName,
@@ -472,8 +471,8 @@ class CameraStreamingService : Service() {
                 requestedProfile.size.width,
                 requestedProfile.size.height,
                 requestedProfile.fps,
-                encodedFrames.get(),
-                droppedFrames.get(),
+                sessionSnapshot.encodedFrames,
+                sessionSnapshot.droppedFrames,
             ),
         )
     }
@@ -521,7 +520,7 @@ class CameraStreamingService : Service() {
         StreamingServiceStateStore.update(
             StreamingServiceState.SafetyStopped("Telefon termal güvenlik nedeniyle yayını durdurdu: ${snapshot.status}"),
         )
-        activeConnection?.close()
+        activeTransport?.close()
         sessionJob?.cancel()
         encoder.stop()
         releaseWakeLock()
@@ -548,7 +547,7 @@ class CameraStreamingService : Service() {
 
     private fun restartSession() {
         val previous = sessionJob
-        activeConnection?.close()
+        activeTransport?.close()
         previous?.cancel()
         val pairing = pairingStore.load() ?: return
         sessionJob = serviceScope.launch {
@@ -575,7 +574,7 @@ class CameraStreamingService : Service() {
         criticalStopJob?.cancel()
         criticalStopJob = null
         sessionJob?.cancel()
-        activeConnection?.close()
+        activeTransport?.close()
         releaseWakeLock()
         StreamingServiceStateStore.update(StreamingServiceState.Idle)
         stopForeground(STOP_FOREGROUND_REMOVE)

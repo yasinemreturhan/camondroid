@@ -10,7 +10,7 @@ using PhoneCam.Security;
 
 namespace PhoneCam.Network;
 
-public sealed class PhoneCamServer : IAsyncDisposable
+public sealed class PhoneCamServer : IAsyncDisposable, ISignalingTransport, IMediaTransport
 {
     private readonly DesktopIdentity _identity;
     private readonly IPairedDeviceStore _pairedDevices;

@@ -73,14 +73,16 @@ public partial class MainWindow : Window
                 PreviewStatusText.Text = "Telefon yeniden bağlanıyor";
                 StatusText.Text = "Bağlantı kesildi; Android otomatik yeniden bağlanacak.";
             });
-            _server.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
-            _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
+            ISignalingTransport signaling = _server;
+            IMediaTransport media = _server;
+            signaling.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
+            media.VideoNalReceived += frame => _videoPipeline?.TryWrite(
                 frame.Payload,
                 (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
-            _server.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
-            _server.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
-            _server.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
-            _server.RemoteError += error => OnUi(() =>
+            signaling.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
+            media.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
+            signaling.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
+            signaling.RemoteError += error => OnUi(() =>
             {
                 if (error.Code == "TORCH_UNAVAILABLE")
                 {

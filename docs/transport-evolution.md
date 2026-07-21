@@ -55,10 +55,15 @@ Kaynaklar: [WebRTC native platform/build kapsamı](https://webrtc.googlesource.c
 
 ## Aşamalı geçiş
 
-1. **T0 — çalışan USB/IP:** USB tethering adaptörünü seç, mevcut PCP1/TLS/TCP'yi
-   kablo üzerinden çalıştır ve Wi-Fi/USB ölçüm tabanı oluştur.
-2. **T1 — adapter sınırı:** `ISignalingTransport`, `IMediaTransport`, capture
-   timestamp ve per-session metrics sözleşmelerini çıkar.
+1. **T0 — çalışan USB/IP (tamamlandı):** USB tethering adaptörünü seç, mevcut
+   PCP1/TLS/TCP'yi kablo üzerinden çalıştır ve Wi-Fi/USB ölçüm tabanı oluştur.
+2. **T1 — adapter sınırı (tamamlandı):** `ISignalingTransport`, `IMediaTransport`,
+   capture timestamp ve per-session metrics sözleşmeleri Android
+   (`core/network/.../transport/`) ve Windows (`PhoneCam.Network/Transport.cs`,
+   `SessionMetrics.cs`) tarafında çıkarıldı. `Pcp1Transport` (Android) ve
+   `PhoneCamServer` (Windows) bu arayüzleri PCP1/TLS/TCP üzerinde değiştirmeden
+   uyguluyor; sıra numaralandırma artık transport'a ait, çağıranlara değil.
+   Sıradaki adım T2 WebRTC spike'ıdır.
 3. **T2 — tek telefon WebRTC spike:** 720p30 H.264 + Opus, PLI/NACK, transport-cc,
    Wi-Fi packet-loss ve USB latency karşılaştırması.
 4. **T3 — üretim geçişi:** 1080p30/60, ICE restart, codec recovery, thermal bitrate

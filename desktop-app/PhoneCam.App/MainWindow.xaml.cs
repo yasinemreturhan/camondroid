@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly DispatcherTimer _previewStatsTimer;
     private PhoneCamServer? _server;
+    private WebRtcMediaTransport? _webRtcTransport;
     private FfmpegVideoPipeline? _videoPipeline;
     private FfmpegAudioPipeline? _audioPipeline;
     private WriteableBitmap? _previewBitmap;
@@ -72,6 +73,9 @@ public partial class MainWindow : Window
                 WaitingPanel.Visibility = Visibility.Visible;
                 PreviewStatusText.Text = "Telefon yeniden bağlanıyor";
                 StatusText.Text = "Bağlantı kesildi; Android otomatik yeniden bağlanacak.";
+                var previousWebRtc = _webRtcTransport;
+                _webRtcTransport = null;
+                _ = previousWebRtc?.DisposeAsync();
             });
             ISignalingTransport signaling = _server;
             IMediaTransport media = _server;
@@ -79,6 +83,8 @@ public partial class MainWindow : Window
             media.VideoNalReceived += frame => _videoPipeline?.TryWrite(
                 frame.Payload,
                 (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+            signaling.SdpOfferReceived += offer => OnUiAsync(() => HandleWebRtcOfferAsync(signaling, offer));
+            signaling.IceCandidateReceived += candidate => _webRtcTransport?.AddRemoteIceCandidate(candidate);
             signaling.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
             media.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
             signaling.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
@@ -104,6 +110,37 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             StatusText.Text = $"Başlatılamadı: {FriendlyError(exception)}";
+        }
+    }
+
+    /// <summary>
+    /// Experimental WebRTC video path (T2 spike, see docs/transport-evolution.md). The phone
+    /// always offers; we answer and relay ICE over the existing pinned-TLS signaling channel.
+    /// Video frames arrive through the same VideoNalReceived-style callback as the PCP1 path,
+    /// so the decode/preview/OBS pipeline below is unchanged either way.
+    /// </summary>
+    private async Task HandleWebRtcOfferAsync(ISignalingTransport signaling, SdpMessage offer)
+    {
+        var previous = _webRtcTransport;
+        _webRtcTransport = null;
+        if (previous is not null) await previous.DisposeAsync();
+        var transport = new WebRtcMediaTransport();
+        _webRtcTransport = transport;
+        transport.VideoNalReceived += frame => _videoPipeline?.TryWrite(
+            frame.Payload,
+            (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+        transport.LocalIceCandidateGathered += candidate => _ = signaling.SendIceCandidateAsync(
+            new IceCandidateMessage(PhoneCamProtocol.Version, candidate.sdpMid, candidate.sdpMLineIndex, candidate.ToString()),
+            _lifetime.Token);
+        try
+        {
+            var answerSdp = await transport.CreateAnswerAsync(offer.Sdp);
+            await signaling.SendSdpAnswerAsync(answerSdp, _lifetime.Token);
+            StatusText.Text = "WebRTC (deneysel) bağlantısı kuruluyor…";
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"WebRTC (deneysel) başarısız: {FriendlyError(exception)}";
         }
     }
 
@@ -382,6 +419,7 @@ public partial class MainWindow : Window
         Interlocked.Exchange(ref _latestDecodedFrame, null)?.Dispose();
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
         if (_audioPipeline is not null) await _audioPipeline.DisposeAsync();
+        if (_webRtcTransport is not null) await _webRtcTransport.DisposeAsync();
         if (_server is not null) await _server.DisposeAsync();
         _lifetime.Dispose();
         base.OnClosed(e);

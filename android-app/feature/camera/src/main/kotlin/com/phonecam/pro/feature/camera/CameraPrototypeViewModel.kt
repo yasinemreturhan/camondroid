@@ -56,6 +56,7 @@ data class CameraPrototypeUiState(
     val pairingInProgress: Boolean = false,
     val streamingServiceState: StreamingServiceState = StreamingServiceState.Idle,
     val microphoneEnabled: Boolean = false,
+    val useWebRtc: Boolean = false,
 )
 
 /** Coordinates the local-only Phase 2 camera prototype. */
@@ -251,12 +252,17 @@ class CameraPrototypeViewModel(application: Application) : AndroidViewModel(appl
                 fallback,
                 allowedCameraIds,
                 model.value.microphoneEnabled,
+                useWebRtc = model.value.useWebRtc,
             )
         }
     }
 
     fun setMicrophoneEnabled(enabled: Boolean) {
         model.value = model.value.copy(microphoneEnabled = enabled, errorMessage = null)
+    }
+
+    fun setUseWebRtc(enabled: Boolean) {
+        model.value = model.value.copy(useWebRtc = enabled, errorMessage = null)
     }
 
     fun stopStreaming() {

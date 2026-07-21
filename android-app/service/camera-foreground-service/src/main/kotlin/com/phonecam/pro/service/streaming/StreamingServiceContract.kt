@@ -14,6 +14,7 @@ object StreamingServiceContract {
         allowedCameraIds: List<String>,
         microphoneEnabled: Boolean,
         bitrateKbps: Int = defaultBitrate(profile),
+        useWebRtc: Boolean = false,
     ) {
         val intent = Intent(context, CameraStreamingService::class.java).apply {
             action = CameraStreamingService.ACTION_START
@@ -23,6 +24,7 @@ object StreamingServiceContract {
             putExtra(CameraStreamingService.EXTRA_FPS, profile.fps)
             putExtra(CameraStreamingService.EXTRA_BITRATE_KBPS, bitrateKbps)
             putExtra(CameraStreamingService.EXTRA_MICROPHONE_ENABLED, microphoneEnabled)
+            putExtra(CameraStreamingService.EXTRA_USE_WEBRTC, useWebRtc)
             putStringArrayListExtra(
                 CameraStreamingService.EXTRA_ALLOWED_CAMERA_IDS,
                 ArrayList(allowedCameraIds.distinct()),

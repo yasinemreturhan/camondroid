@@ -41,6 +41,8 @@ import com.phonecam.pro.core.network.transport.Pcp1Transport
 import com.phonecam.pro.core.network.transport.SessionMetrics
 import com.phonecam.pro.core.network.transport.SignalingTransport
 import com.phonecam.pro.core.network.transport.VideoFramePacket
+import com.phonecam.pro.core.network.transport.WebRtcMediaTransport
+import com.phonecam.pro.core.network.transport.WebRtcSignalingCodec
 import com.phonecam.pro.core.security.PairedComputer
 import com.phonecam.pro.core.security.PairedComputerStore
 import com.phonecam.pro.core.telemetry.AndroidTelemetryMonitor
@@ -79,6 +81,8 @@ class CameraStreamingService : Service() {
     private var userStopped = false
     private var safetyStopped = false
     private var activeTransport: Pcp1Transport? = null
+    private var webRtcTransport: WebRtcMediaTransport? = null
+    private var useWebRtc = false
     private var requestedCameraId = ""
     private var allowedCameraIds: List<String> = emptyList()
     private var requestedProfile = VideoProfile(VideoSize(1280, 720), 30)
@@ -119,6 +123,7 @@ class CameraStreamingService : Service() {
         sessionJob?.cancel()
         criticalStopJob?.cancel()
         activeTransport?.close()
+        webRtcTransport?.stop()
         telemetryMonitor.close()
         cameraController.close()
         encoder.close()
@@ -162,6 +167,7 @@ class CameraStreamingService : Service() {
         }
         requestedProfile = VideoProfile(VideoSize(width, height), fps)
         requestedBitrateKbps = intent.getIntExtra(EXTRA_BITRATE_KBPS, 3_000).coerceIn(500, 20_000)
+        useWebRtc = intent.getBooleanExtra(EXTRA_USE_WEBRTC, false)
         val microphoneRequested = intent.getBooleanExtra(EXTRA_MICROPHONE_ENABLED, false)
         microphoneForegroundTypeActive = microphoneRequested &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -283,44 +289,55 @@ class CameraStreamingService : Service() {
         pairing: PairedComputer,
     ) = coroutineScope {
         metrics.reset()
-        val frameQueue = Channel<EncodedVideoFrame>(
-            capacity = VIDEO_QUEUE_CAPACITY,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
-            onUndeliveredElement = {
-                metrics.recordDroppedFrame()
-                requestQueueRecoveryKeyFrame()
-            },
-        )
         val encoderErrors = Channel<Throwable>(capacity = 1)
         val audioQueue = Channel<PcmAudioFrame>(
             capacity = AUDIO_QUEUE_CAPACITY,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
-        val inputSurface = encoder.start(
-            profile = requestedProfile,
-            bitrateKbps = requestedBitrateKbps,
-            onFrame = { frameQueue.trySend(it) },
-            onError = { encoderErrors.trySend(it) },
-        )
-        cameraController.start(requestedCameraId, inputSurface, requestedProfile)
-        encoder.requestKeyFrame()
-        updateNotification(pairing, "Yayın aktif")
 
-        val writer = launch {
-            for (frame in frameQueue) {
-                media.sendVideoFrame(
-                    VideoFramePacket(
-                        payload = frame.annexB,
-                        captureTimestampNanos = frame.captureTimestampNanos,
-                        presentationTimeUs = frame.presentationTimeUs,
-                        keyFrame = frame.keyFrame,
-                        codecConfig = frame.codecConfig,
-                    ),
-                )
-                val count = metrics.recordEncodedFrame()
-                if (count % requestedProfile.fps == 0L) publishStreamingState(pairing)
+        var frameQueue: Channel<EncodedVideoFrame>? = null
+        var writer: Job? = null
+        if (useWebRtc) {
+            val transport = WebRtcMediaTransport(applicationContext, signaling, this)
+            webRtcTransport = transport
+            transport.start(requestedCameraId, requestedProfile.size.width, requestedProfile.size.height, requestedProfile.fps)
+            transport.createAndSendOffer()
+        } else {
+            val queue = Channel<EncodedVideoFrame>(
+                capacity = VIDEO_QUEUE_CAPACITY,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                onUndeliveredElement = {
+                    metrics.recordDroppedFrame()
+                    requestQueueRecoveryKeyFrame()
+                },
+            )
+            frameQueue = queue
+            val inputSurface = encoder.start(
+                profile = requestedProfile,
+                bitrateKbps = requestedBitrateKbps,
+                onFrame = { queue.trySend(it) },
+                onError = { encoderErrors.trySend(it) },
+            )
+            cameraController.start(requestedCameraId, inputSurface, requestedProfile)
+            encoder.requestKeyFrame()
+            writer = launch {
+                for (frame in queue) {
+                    media.sendVideoFrame(
+                        VideoFramePacket(
+                            payload = frame.annexB,
+                            captureTimestampNanos = frame.captureTimestampNanos,
+                            presentationTimeUs = frame.presentationTimeUs,
+                            keyFrame = frame.keyFrame,
+                            codecConfig = frame.codecConfig,
+                        ),
+                    )
+                    val count = metrics.recordEncodedFrame()
+                    if (count % requestedProfile.fps == 0L) publishStreamingState(pairing)
+                }
             }
         }
+        updateNotification(pairing, "Yayın aktif")
+
         val reader = launch {
             while (isActive) handleInboundFrame(signaling, signaling.receive())
         }
@@ -365,19 +382,25 @@ class CameraStreamingService : Service() {
             }
         }
         val encoderFailure = launch { throw encoderErrors.receive() }
-        writer.invokeOnCompletion { reader.cancel(); telemetry.cancel(); encoderFailure.cancel() }
-        reader.invokeOnCompletion { writer.cancel(); telemetry.cancel(); encoderFailure.cancel() }
-        encoderFailure.invokeOnCompletion { writer.cancel(); reader.cancel(); telemetry.cancel() }
+        val primaryJobs = listOfNotNull(writer, reader, telemetry, encoderFailure)
+        primaryJobs.forEach { job ->
+            job.invokeOnCompletion { primaryJobs.forEach { other -> if (other !== job) other.cancel() } }
+        }
         try {
-            joinAll(writer, reader, telemetry, encoderFailure)
+            joinAll(*primaryJobs.toTypedArray())
         } finally {
             audioCaptureJob.cancelAndJoin()
             audioQueue.close()
             audioWriter.cancelAndJoin()
-            frameQueue.close()
+            frameQueue?.close()
             encoderErrors.close()
-            cameraController.stop()
-            encoder.stop()
+            if (useWebRtc) {
+                webRtcTransport?.stop()
+                webRtcTransport = null
+            } else {
+                cameraController.stop()
+                encoder.stop()
+            }
         }
     }
 
@@ -435,6 +458,8 @@ class CameraStreamingService : Service() {
                     }
                 }
             }
+            ProtocolFrameType.SDP_ANSWER -> webRtcTransport?.onRemoteAnswer(WebRtcSignalingCodec.decodeSdp(frame).sdp)
+            ProtocolFrameType.ICE_CANDIDATE -> webRtcTransport?.onRemoteIceCandidate(WebRtcSignalingCodec.decodeIceCandidate(frame))
             ProtocolFrameType.END -> error("Desktop ended stream")
             else -> Unit
         }
@@ -521,6 +546,7 @@ class CameraStreamingService : Service() {
             StreamingServiceState.SafetyStopped("Telefon termal güvenlik nedeniyle yayını durdurdu: ${snapshot.status}"),
         )
         activeTransport?.close()
+        webRtcTransport?.stop()
         sessionJob?.cancel()
         encoder.stop()
         releaseWakeLock()
@@ -548,6 +574,7 @@ class CameraStreamingService : Service() {
     private fun restartSession() {
         val previous = sessionJob
         activeTransport?.close()
+        webRtcTransport?.stop()
         previous?.cancel()
         val pairing = pairingStore.load() ?: return
         sessionJob = serviceScope.launch {
@@ -575,6 +602,7 @@ class CameraStreamingService : Service() {
         criticalStopJob = null
         sessionJob?.cancel()
         activeTransport?.close()
+        webRtcTransport?.stop()
         releaseWakeLock()
         StreamingServiceStateStore.update(StreamingServiceState.Idle)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -656,6 +684,7 @@ class CameraStreamingService : Service() {
         const val EXTRA_HEIGHT = "height"
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE_KBPS = "bitrate_kbps"
+        const val EXTRA_USE_WEBRTC = "use_webrtc"
         const val EXTRA_MICROPHONE_ENABLED = "microphone_enabled"
         const val EXTRA_ALLOWED_CAMERA_IDS = "allowed_camera_ids"
         const val EXTRA_FALLBACK_WIDTH = "fallback_width"

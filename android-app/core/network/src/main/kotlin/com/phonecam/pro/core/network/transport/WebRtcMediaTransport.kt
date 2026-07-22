@@ -51,6 +51,8 @@ class WebRtcMediaTransport(
     private var peerConnection: PeerConnection? = null
     private var capturer: CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
+    private var remoteDescriptionSet = false
+    private val pendingRemoteIceCandidates = mutableListOf<WireIceCandidate>()
 
     suspend fun start(cameraId: String, width: Int, height: Int, fps: Int): Unit = withContext(Dispatchers.Main) {
         check(peerConnection == null) { "WebRtcMediaTransport already started" }
@@ -92,14 +94,30 @@ class WebRtcMediaTransport(
         signaling.send(WebRtcSignalingCodec.offerFrame(offer.description))
     }
 
-    /** Applies an SDP answer received from the desktop over [signaling]. */
+    /**
+     * Applies an SDP answer received from the desktop over [signaling]. The desktop starts
+     * gathering (and sending) its ICE candidates as soon as it creates the answer, which races
+     * ahead of the answer frame itself over the network -- candidates can and do arrive here
+     * before this runs. Calling [PeerConnection.addIceCandidate] before a remote description is
+     * set crashes the native WebRTC library (RTC_CHECK failure, not a catchable exception), so
+     * [onRemoteIceCandidate] queues candidates until this has completed.
+     */
     suspend fun onRemoteAnswer(sdp: String): Unit = withContext(Dispatchers.Main) {
         val connection = peerConnection ?: error("start() has not been called")
         setRemoteDescription(connection, SessionDescription(SessionDescription.Type.ANSWER, sdp))
+        remoteDescriptionSet = true
+        val queued = pendingRemoteIceCandidates.toList()
+        pendingRemoteIceCandidates.clear()
+        queued.forEach { connection.addIceCandidate(IceCandidate(it.sdpMid, it.sdpMLineIndex, it.candidate)) }
     }
 
     suspend fun onRemoteIceCandidate(candidate: WireIceCandidate): Unit = withContext(Dispatchers.Main) {
-        peerConnection?.addIceCandidate(IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex, candidate.candidate))
+        val connection = peerConnection
+        if (connection == null || !remoteDescriptionSet) {
+            pendingRemoteIceCandidates.add(candidate)
+            return@withContext
+        }
+        connection.addIceCandidate(IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex, candidate.candidate))
     }
 
     /** Synchronous teardown so it can be called from non-suspend lifecycle callbacks (onDestroy etc.). */
@@ -118,6 +136,8 @@ class WebRtcMediaTransport(
             surfaceTextureHelper = null
             factory = null
             eglBase = null
+            remoteDescriptionSet = false
+            pendingRemoteIceCandidates.clear()
         }
     }
 

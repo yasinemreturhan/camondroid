@@ -181,9 +181,24 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
             "-analyzeduration", "100000", "-probesize", "32768", "-r", _config.Fps.ToString(),
             "-f", "h264", "-i", "pipe:0", "-an",
         };
-        AddVideoFilter(arguments);
+        // Always scale to the configured dimensions here, even with no rotation/mirror filter:
+        // the raw-frame reader below expects exactly OutputWidth*OutputHeight*4 bytes per frame.
+        // A capture path that actually encodes at a different resolution than VIDEO_CONFIG
+        // declared (which WebRTC's own capturer can do -- it picks the closest size the camera
+        // supports, not necessarily an exact match) would otherwise misalign every fixed-size
+        // read against real frame boundaries: several real frames' worth of bytes accumulate
+        // before one "frame" completes, showing as a low, wrong decode FPS with torn images
+        // instead of a clean picture.
+        arguments.Add("-vf");
+        arguments.Add(BuildDecoderFilter());
         arguments.AddRange(["-fps_mode", "passthrough", "-flush_packets", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]);
         return StartProcess(executable, arguments, redirectOutput: true);
+    }
+
+    private string BuildDecoderFilter()
+    {
+        var scale = $"scale={_config.Width}:{_config.Height}";
+        return _transform.FfmpegFilter is { } filter ? $"{scale},{filter}" : scale;
     }
 
     private Process StartRelay(string executable, string output)

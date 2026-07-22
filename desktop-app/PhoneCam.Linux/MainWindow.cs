@@ -25,6 +25,7 @@ public sealed class MainWindow : Window
     private readonly Image _pairingQr = new() { Width = 220, Height = 220, Stretch = Stretch.Uniform };
     private readonly TextBox _host = new() { Text = PairingOfferManager.FindLocalIpv4() };
     private readonly ComboBox _networkCandidates = new();
+    private readonly ComboBox _sessionSelector = new() { DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ConnectedPhoneSession.PhoneName)) };
     private readonly TextBlock _pairingText = Label("Alıcı başlatılıyor…");
     private readonly TextBlock _connectionText = Label("Telefon bekleniyor");
     private readonly TextBlock _videoText = Label("Video yapılandırması bekleniyor");
@@ -35,7 +36,10 @@ public sealed class MainWindow : Window
     private readonly Button _mirrorButton = ActionButton("Yatay ayna");
     private readonly Button _torchButton = ActionButton("Flaşı aç");
     private readonly Button _microphoneButton = ActionButton("Mikrofon kapalı");
+    private readonly List<ConnectedPhoneSession> _sessions = new();
     private PhoneCamServer? _server;
+    private ConnectedPhoneSession? _activeSession;
+    private bool _refreshingSessions;
     private FfmpegVideoPipeline? _videoPipeline;
     private FfmpegAudioPipeline? _audioPipeline;
     private WriteableBitmap? _previewBitmap;
@@ -63,6 +67,7 @@ public sealed class MainWindow : Window
         Background = Brush.Parse("#0D1117");
         Content = BuildLayout();
         RefreshNetworkCandidates();
+        _sessionSelector.SelectionChanged += SessionSelectorChanged;
         _microphoneButton.IsEnabled = false;
         Opened += async (_, _) => await StartReceiverAsync();
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
@@ -82,6 +87,8 @@ public sealed class MainWindow : Window
         var pairing = Section(
             Header("EŞLEŞTİRME"),
             _connectionText,
+            Label("Önizlenen/OBS'e giden telefon:"),
+            _sessionSelector,
             Label("Wi-Fi veya USB tethering adaptörü:"),
             _networkCandidates,
             ActionButton("Wi-Fi/USB adaptörlerini yenile", (_, _) =>
@@ -187,29 +194,9 @@ public sealed class MainWindow : Window
         {
             var identity = new DesktopIdentityStore().LoadOrCreate();
             _server = new PhoneCamServer(identity, PairedDeviceStoreFactory.Create(), new PairingOfferManager());
-            _server.PairingCompleted += device => OnUi(() =>
-            {
-                _connectionText.Text = $"{device.PhoneName} eşleştirildi";
-                _statusText.Text = "Android uygulamasından yayını başlatın.";
-            });
-            _server.PhoneConnected += phone => OnUi(() =>
-            {
-                _connectionText.Text = $"{phone.PhoneName}\n{phone.RemoteAddress}";
-                _statusText.Text = "Güvenli telefon bağlantısı kuruldu.";
-            });
-            _server.PhoneDisconnected += () => OnUi(() =>
-            {
-                _connectionText.Text = "Bağlantı kesildi";
-                _statusText.Text = "Telefonun yeniden bağlanması bekleniyor.";
-            });
-            _server.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
-            _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
-                frame.Payload,
-                (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
-            _server.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
-            _server.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
-            _server.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
-            _server.RemoteError += error => OnUi(() => _statusText.Text = error.Message);
+            _server.PairingCompleted += _ => OnUi(() => _statusText.Text = "Android uygulamasından yayını başlatın.");
+            _server.SessionStarted += session => OnUi(() => HandleSessionStarted(session));
+            _server.SessionEnded += session => OnUi(() => HandleSessionEnded(session));
             _server.ServerError += error => OnUi(() => _statusText.Text = $"Alıcı hatası: {error.Message}");
             await _server.StartAsync(45820, _lifetime.Token);
             ShowNewPairingOffer();
@@ -219,6 +206,76 @@ public sealed class MainWindow : Window
         {
             _statusText.Text = $"Başlatılamadı: {exception.Message}";
         }
+    }
+
+    /// <summary>Multiple phones can connect at once; exactly one is "active" and feeds the preview/OBS relay/controls.</summary>
+    private void HandleSessionStarted(ConnectedPhoneSession session)
+    {
+        _sessions.Add(session);
+        session.VideoConfigured += config => { if (session == _activeSession) OnUiAsync(() => ConfigureVideoAsync(config)); };
+        session.VideoNalReceived += frame =>
+        {
+            if (session == _activeSession) _videoPipeline?.TryWrite(frame.Payload, (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+        };
+        session.AudioConfigured += config => { if (session == _activeSession) OnUiAsync(() => ConfigureAudioAsync(config)); };
+        session.AudioPcmReceived += frame => { if (session == _activeSession) _audioPipeline?.TryWrite(frame.Payload); };
+        session.TelemetryReceived += telemetry => { if (session == _activeSession) OnUi(() => ShowTelemetry(telemetry)); };
+        session.RemoteError += error => { if (session == _activeSession) OnUi(() => _statusText.Text = error.Message); };
+
+        RefreshSessionSelector();
+        if (_activeSession is null) SetActiveSession(session);
+        UpdatePhoneSummary();
+        _statusText.Text = "Güvenli telefon bağlantısı kuruldu.";
+    }
+
+    private void HandleSessionEnded(ConnectedPhoneSession session)
+    {
+        _sessions.Remove(session);
+        RefreshSessionSelector();
+        UpdatePhoneSummary();
+        if (session != _activeSession) return;
+        SetActiveSession(_sessions.FirstOrDefault());
+        _statusText.Text = _activeSession is null
+            ? "Telefonun yeniden bağlanması bekleniyor."
+            : $"{session.PhoneName} bağlantısı kesildi; {_activeSession.PhoneName} gösteriliyor.";
+    }
+
+    private void UpdatePhoneSummary()
+    {
+        _connectionText.Text = _sessions.Count switch
+        {
+            0 => "Telefon bekleniyor",
+            1 => _sessions[0].PhoneName,
+            _ => $"{_sessions.Count} telefon bağlı",
+        };
+    }
+
+    private void RefreshSessionSelector()
+    {
+        _refreshingSessions = true;
+        try
+        {
+            _sessionSelector.ItemsSource = null;
+            _sessionSelector.ItemsSource = _sessions;
+            _sessionSelector.SelectedItem = _activeSession is not null && _sessions.Contains(_activeSession) ? _activeSession : null;
+        }
+        finally
+        {
+            _refreshingSessions = false;
+        }
+    }
+
+    private void SetActiveSession(ConnectedPhoneSession? session)
+    {
+        _activeSession = session;
+        if (!_refreshingSessions) _sessionSelector.SelectedItem = session;
+        _lastVideoConfig = null;
+    }
+
+    private void SessionSelectorChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingSessions) return;
+        if (_sessionSelector.SelectedItem is ConnectedPhoneSession session && session != _activeSession) SetActiveSession(session);
     }
 
     private void ShowNewPairingOffer()
@@ -391,8 +448,8 @@ public sealed class MainWindow : Window
     {
         try
         {
-            if (_server is null) throw new InvalidOperationException("Alıcı hazır değil.");
-            await _server.SendControlAsync(
+            if (_activeSession is null) throw new InvalidOperationException("Aktif telefon yok.");
+            await _activeSession.SendControlAsync(
                 new ControlMessage(PhoneCamProtocol.Version, type, TorchEnabled: torch, MicrophoneEnabled: microphone),
                 _lifetime.Token);
         }

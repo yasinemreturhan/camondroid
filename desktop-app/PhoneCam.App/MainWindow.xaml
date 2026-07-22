@@ -19,6 +19,10 @@
         <TextBlock Text="TELEFONLAR" FontWeight="SemiBold" Foreground="#8FA4BC" />
         <TextBlock x:Name="ConnectionText" Text="Telefon bekleniyor" FontSize="18" Margin="0,12,0,4" TextWrapping="Wrap" />
         <TextBlock x:Name="PhoneText" Text="Henüz bağlı cihaz yok" Foreground="#AFC0D0" TextWrapping="Wrap" />
+        <TextBlock Text="Önizlenen/OBS'e giden telefon" Foreground="#AFC0D0" Margin="0,10,0,4" />
+        <ComboBox x:Name="ActiveSessionBox"
+                  DisplayMemberPath="PhoneName"
+                  SelectionChanged="ActiveSessionBox_SelectionChanged" />
         <Separator Margin="0,16" Background="#394657" />
         <TextBlock Text="Yeni telefon ekle" FontWeight="SemiBold" />
         <TextBlock Text="Bağlantı yolu" Foreground="#AFC0D0" Margin="0,10,0,4" />

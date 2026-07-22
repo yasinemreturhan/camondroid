@@ -45,7 +45,7 @@ public sealed class WebRtcSignalingCodecTests
 
         var offerReceived = new TaskCompletionSource<SdpMessage>();
         var candidateReceived = new TaskCompletionSource<IceCandidateMessage>();
-        ISignalingTransport signaling = session.Server;
+        ISignalingTransport signaling = session.Session;
         signaling.SdpOfferReceived += offer => offerReceived.TrySetResult(offer);
         signaling.IceCandidateReceived += candidate => candidateReceived.TrySetResult(candidate);
 
@@ -62,7 +62,7 @@ public sealed class WebRtcSignalingCodecTests
     public async Task ServerSendsSdpAnswerAndIceCandidateToThePhone()
     {
         await using var session = await AuthenticatedTestSession.OpenAsync();
-        ISignalingTransport signaling = session.Server;
+        ISignalingTransport signaling = session.Session;
 
         await signaling.SendSdpAnswerAsync("v=0 desktop-answer", session.Cancellation);
         await signaling.SendIceCandidateAsync(new IceCandidateMessage(1, "0", 0, "candidate:2 1 UDP 1 192.168.1.5 5600 typ host"), session.Cancellation);
@@ -74,10 +74,11 @@ public sealed class WebRtcSignalingCodecTests
     }
 }
 
-/// <summary>Shared helper: pairs a phone, authenticates it, and returns the live server + phone-side connection.</summary>
+/// <summary>Shared helper: pairs a phone, authenticates it, and returns the live server/session/phone-side connection.</summary>
 public sealed class AuthenticatedTestSession : IAsyncDisposable
 {
     public required PhoneCamServer Server { get; init; }
+    public required ConnectedPhoneSession Session { get; init; }
     public required ProtocolConnection Phone { get; init; }
     public required CancellationToken Cancellation { get; init; }
     private CancellationTokenSource? _timeout;
@@ -90,6 +91,8 @@ public sealed class AuthenticatedTestSession : IAsyncDisposable
         var offers = new PairingOfferManager();
         var server = new PhoneCamServer(identity, devices, offers);
         var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var sessionStarted = new TaskCompletionSource<ConnectedPhoneSession>();
+        server.SessionStarted += started => sessionStarted.TrySetResult(started);
         await server.StartAsync(0, timeout.Token);
         var offer = offers.Create("127.0.0.1", server.Port, identity.CertificateSha256);
 
@@ -108,8 +111,9 @@ public sealed class AuthenticatedTestSession : IAsyncDisposable
             timeout.Token);
         var ack = (await phone.ReadAsync(timeout.Token)).Deserialize<AuthAck>();
         if (!ack.Accepted) throw new InvalidOperationException("Test authentication was rejected.");
+        var session = await sessionStarted.Task;
 
-        return new AuthenticatedTestSession { Server = server, Phone = phone, Cancellation = timeout.Token, _timeout = timeout };
+        return new AuthenticatedTestSession { Server = server, Session = session, Phone = phone, Cancellation = timeout.Token, _timeout = timeout };
     }
 
     public async ValueTask DisposeAsync()

@@ -96,8 +96,15 @@ WebRTC implementasyonu).
      `H264SurfaceEncoder` değil).
 4. **T3 — üretim geçişi:** 1080p30/60, ICE restart, codec recovery, thermal bitrate
    cap ve PCP1 media fallback.
-5. **T4 — çoklu cihaz:** her telefon için bağımsız PeerConnection/actor; ortak
-   `MediaHub` üzerinden OBS ve virtual-camera consumer'ları.
+5. **T4 — çoklu cihaz (transport katmanı tamamlandı):** `PhoneCamServer` artık tek
+   bağlantı kilidi tutmuyor; her doğrulanmış telefon kendi `ConnectedPhoneSession`'ını
+   alıyor (`ISignalingTransport`+`IMediaTransport`, `PhoneCam.Network/ConnectedPhoneSession.cs`),
+   birden fazla telefon aynı anda kimlik doğrulayıp yayın yapabiliyor — gerçek iki-telefon
+   testiyle doğrulandı (`TwoPhonesCanAuthenticateAndStreamConcurrently`). Windows/Linux
+   UI'ları bağlı telefonları listeliyor, birini "aktif" seçip önizleme/OBS/kontrolleri ona
+   yönlendiriyor. Henüz yapılmayan: aynı anda TÜM telefonları OBS'e/virtual camera'ya
+   birden dağıtan `MediaHub` — bu hâlâ tek seferde bir telefon "aktif" olacak şekilde
+   çalışıyor, docs'un öngördüğü tam çoklu-çıkış henüz yok.
 
 Kabul kapıları 720p30 ve 1080p30 için uçtan uca p50/p95 gecikme, reconnect süresi,
 freeze süresi, A/V offset, CPU/GPU, dropped frame ve 60 dakikalık termal trenddir.

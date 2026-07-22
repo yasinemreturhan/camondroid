@@ -48,7 +48,7 @@ public sealed class PhoneCamServerTests
     }
 
     [Fact]
-    public async Task SignalingAndMediaEventsFireThroughAdapterInterfaces()
+    public async Task SignalingAndMediaEventsFireThroughSessionInterfaces()
     {
         using var certificate = CreateCertificate();
         var identity = new DesktopIdentity("computer-1", "Test PC", certificate);
@@ -70,8 +70,18 @@ public sealed class PhoneCamServerTests
             token = (await pairing.ReadAsync(timeout.Token)).Deserialize<PairAck>().DeviceToken;
         }
 
-        ISignalingTransport signaling = server;
-        IMediaTransport media = server;
+        var sessionStarted = new TaskCompletionSource<ConnectedPhoneSession>();
+        server.SessionStarted += session => sessionStarted.TrySetResult(session);
+
+        await using var authenticated = await ConnectAsync(server.Port, timeout.Token);
+        await authenticated.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-1", token, "Test Phone")),
+            timeout.Token);
+        Assert.True((await authenticated.ReadAsync(timeout.Token)).Deserialize<AuthAck>().Accepted);
+
+        ISignalingTransport signaling = await sessionStarted.Task;
+        IMediaTransport media = (ConnectedPhoneSession)signaling;
+        Assert.Single(server.Sessions);
 
         var videoConfigured = new TaskCompletionSource<VideoConfig>();
         var videoNalReceived = new TaskCompletionSource<ProtocolFrame>();
@@ -81,12 +91,6 @@ public sealed class PhoneCamServerTests
         media.VideoNalReceived += frame => videoNalReceived.TrySetResult(frame);
         media.AudioPcmReceived += frame => audioPcmReceived.TrySetResult(frame);
         signaling.TelemetryReceived += telemetry => telemetryReceived.TrySetResult(telemetry);
-
-        await using var authenticated = await ConnectAsync(server.Port, timeout.Token);
-        await authenticated.WriteAsync(
-            ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-1", token, "Test Phone")),
-            timeout.Token);
-        Assert.True((await authenticated.ReadAsync(timeout.Token)).Deserialize<AuthAck>().Accepted);
 
         var controlReceived = new TaskCompletionSource<ProtocolFrame>();
         var relay = ForwardFramesAsync(authenticated, controlReceived, timeout.Token);
@@ -116,6 +120,70 @@ public sealed class PhoneCamServerTests
         Assert.Equal("request_keyframe", control.Type);
 
         await relay;
+    }
+
+    [Fact]
+    public async Task TwoPhonesCanAuthenticateAndStreamConcurrently()
+    {
+        using var certificate = CreateCertificate();
+        var identity = new DesktopIdentity("computer-1", "Test PC", certificate);
+        var devices = new InMemoryPairedDeviceStore();
+        var offers = new PairingOfferManager();
+        await using var server = new PhoneCamServer(identity, devices, offers);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await server.StartAsync(0, timeout.Token);
+
+        var tokenA = await PairAsync(server, offers, identity, "phone-a", timeout.Token);
+        var tokenB = await PairAsync(server, offers, identity, "phone-b", timeout.Token);
+
+        var started = new List<ConnectedPhoneSession>();
+        var bothStarted = new TaskCompletionSource();
+        server.SessionStarted += session =>
+        {
+            lock (started)
+            {
+                started.Add(session);
+                if (started.Count == 2) bothStarted.TrySetResult();
+            }
+        };
+
+        await using var connectionA = await ConnectAsync(server.Port, timeout.Token);
+        await connectionA.WriteAsync(ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-a", tokenA, "Phone A")), timeout.Token);
+        Assert.True((await connectionA.ReadAsync(timeout.Token)).Deserialize<AuthAck>().Accepted);
+
+        await using var connectionB = await ConnectAsync(server.Port, timeout.Token);
+        await connectionB.WriteAsync(ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-b", tokenB, "Phone B")), timeout.Token);
+        Assert.True((await connectionB.ReadAsync(timeout.Token)).Deserialize<AuthAck>().Accepted);
+
+        await bothStarted.Task.WaitAsync(timeout.Token);
+        Assert.Equal(2, server.Sessions.Count);
+        Assert.Equal(["Phone A", "Phone B"], server.Sessions.Select(s => s.PhoneName).OrderBy(name => name));
+
+        var videoOnA = new TaskCompletionSource<ProtocolFrame>();
+        var videoOnB = new TaskCompletionSource<ProtocolFrame>();
+        started.Single(s => s.PhoneId == "phone-a").VideoNalReceived += frame => videoOnA.TrySetResult(frame);
+        started.Single(s => s.PhoneId == "phone-b").VideoNalReceived += frame => videoOnB.TrySetResult(frame);
+
+        await connectionA.WriteAsync(new ProtocolFrame(ProtocolFrameType.VideoNal, ProtocolFrameFlags.None, 0, 1, [0xAA]), timeout.Token);
+        await connectionB.WriteAsync(new ProtocolFrame(ProtocolFrameType.VideoNal, ProtocolFrameFlags.None, 0, 1, [0xBB]), timeout.Token);
+
+        Assert.Equal(0xAA, (await videoOnA.Task).Payload[0]);
+        Assert.Equal(0xBB, (await videoOnB.Task).Payload[0]);
+    }
+
+    private static async Task<string> PairAsync(
+        PhoneCamServer server,
+        PairingOfferManager offers,
+        DesktopIdentity identity,
+        string phoneId,
+        CancellationToken cancellationToken)
+    {
+        var offer = offers.Create("127.0.0.1", server.Port, identity.CertificateSha256);
+        await using var pairing = await ConnectAsync(server.Port, cancellationToken);
+        await pairing.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.PairRequest, new PairRequest(1, offer.Nonce, offer.OneTimeSecret, phoneId, phoneId)),
+            cancellationToken);
+        return (await pairing.ReadAsync(cancellationToken)).Deserialize<PairAck>().DeviceToken;
     }
 
     private static async Task ForwardFramesAsync(

@@ -17,6 +17,15 @@ public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
     private const int VideoPayloadId = 102;
     private const int VideoClockRateHz = 90000;
 
+    /// <summary>
+    /// Baseline profile, non-interleaved (FU-A) packetization: the one H.264 mode every WebRTC
+    /// implementation, including Android's, is guaranteed to support. Leaving this fmtp empty
+    /// left the two sides' packetization-mode/profile-level-id unstated, which is a well-known
+    /// source of "connects and receives bytes but never produces a picture" in cross-stack H.264
+    /// WebRTC interop (SIPSorcery here vs. Google's native WebRTC on Android).
+    /// </summary>
+    private const string VideoFmtp = "packetization-mode=1;profile-level-id=42e01f";
+
     private readonly RTCPeerConnection _peerConnection;
 
     public event Action<ProtocolFrame>? VideoNalReceived;
@@ -30,7 +39,7 @@ public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
     public WebRtcMediaTransport(RTCConfiguration? configuration = null)
     {
         _peerConnection = new RTCPeerConnection(configuration ?? new RTCConfiguration());
-        var videoFormat = new VideoFormat(VideoCodecsEnum.H264, VideoPayloadId, VideoClockRateHz, string.Empty);
+        var videoFormat = new VideoFormat(VideoCodecsEnum.H264, VideoPayloadId, VideoClockRateHz, VideoFmtp);
         _peerConnection.addTrack(new MediaStreamTrack(videoFormat, MediaStreamStatusEnum.RecvOnly));
         _peerConnection.OnVideoFrameReceived += (_, _, payload, _) =>
             VideoNalReceived?.Invoke(new ProtocolFrame(ProtocolFrameType.VideoNal, H264AnnexB.DetectFlags(payload), 0, 0, payload));

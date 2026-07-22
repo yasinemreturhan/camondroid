@@ -136,7 +136,14 @@ public sealed class FfmpegVideoPipeline : IAsyncDisposable
         _decoderFeedTask = FeedAsync(_decoder, _decoderInput.Reader, required: true, _lifetime.Token);
         _relayFeedTask = FeedAsync(_relay, _relayInput.Reader, required: false, _lifetime.Token);
         _decodeTask = DecodeAsync(_lifetime.Token);
-        _decoderErrorTask = DrainErrorsAsync(_decoder, line => _decoderDiagnostic = line, _lifetime.Token);
+        _decoderErrorTask = DrainErrorsAsync(
+            _decoder,
+            line =>
+            {
+                _decoderDiagnostic = line;
+                PipelineWarning?.Invoke($"Decoder: {line}");
+            },
+            _lifetime.Token);
         _relayErrorTask = DrainErrorsAsync(_relay, line => _relayDiagnostic = line, _lifetime.Token);
         _watchdogTask = WatchDecoderAsync(_lifetime.Token);
     }

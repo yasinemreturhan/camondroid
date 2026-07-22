@@ -26,6 +26,10 @@ public sealed class WebRtcMediaTransportTests
 
         await phone.WaitConnectedAsync(TimeSpan.FromSeconds(10));
 
+        // Real PLI send over a real connected session -- must not throw (see RequestKeyFrame's
+        // doc comment: the old PCP1 "request_keyframe" control message is a no-op over WebRTC).
+        transport.RequestKeyFrame();
+
         var keyFrame = BuildAnnexBFrame(nalType: 5, payloadSize: 20_000);
         phone.SendVideo(keyFrame);
 

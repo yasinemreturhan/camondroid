@@ -383,8 +383,7 @@ public partial class MainWindow : Window
     private async void SwitchCamera_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "switch_camera"));
 
-    private async void RequestKeyframe_Click(object sender, RoutedEventArgs e) =>
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+    private async void RequestKeyframe_Click(object sender, RoutedEventArgs e) => await RequestKeyFrameAsync();
 
     private async void StopStream_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "stop"));
@@ -436,7 +435,7 @@ public partial class MainWindow : Window
             return;
         }
         await ConfigureVideoAsync(_lastVideoConfig);
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+        await RequestKeyFrameAsync();
     }
 
     private async Task SendControlAsync(ControlMessage message)
@@ -449,10 +448,25 @@ public partial class MainWindow : Window
         catch (Exception exception) { StatusText.Text = FriendlyError(exception); }
     }
 
+    /// <summary>
+    /// The PCP1 "request_keyframe" CONTROL message only reaches Android's H264SurfaceEncoder,
+    /// which isn't running when WebRTC is the active session's video path -- route to the WebRTC
+    /// transport's own RTCP PLI instead when one exists for the active session.
+    /// </summary>
+    private async Task RequestKeyFrameAsync()
+    {
+        if (_activeSession is not null && _webRtcTransports.TryGetValue(_activeSession, out var transport))
+        {
+            transport.RequestKeyFrame();
+            return;
+        }
+        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+    }
+
     private async Task RequestDecoderRecoveryAsync(string reason)
     {
         OnUi(() => StatusText.Text = reason);
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+        await RequestKeyFrameAsync();
     }
 
     private void OnUi(Action action) => Dispatcher.BeginInvoke(action);

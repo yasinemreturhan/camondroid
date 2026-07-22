@@ -67,6 +67,23 @@ public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
 
     public RTCPeerConnectionState ConnectionState => _peerConnection.connectionState;
 
+    /// <summary>
+    /// The old PCP1 "request_keyframe" CONTROL message targets Android's now-unused
+    /// H264SurfaceEncoder and is a no-op when WebRTC is driving the camera instead -- a decoder
+    /// restart (e.g. the user rotating the preview, which recreates FfmpegVideoPipeline) never
+    /// got a fresh keyframe and the screen just stayed blank. WebRTC has its own standard
+    /// mechanism for this: an RTCP PLI (Picture Loss Indication), which Android's real WebRTC
+    /// already advertises support for in its offer ("a=rtcp-fb:96 ... nack pli") and responds to
+    /// by encoding a new keyframe, no app-level control message required.
+    /// </summary>
+    public void RequestKeyFrame()
+    {
+        var senderSsrc = _peerConnection.VideoLocalTrack?.Ssrc ?? 0;
+        var mediaSsrc = _peerConnection.VideoRemoteTrack?.Ssrc ?? 0;
+        if (mediaSsrc == 0) return;
+        _peerConnection.SendRtcpFeedback(SDPMediaTypesEnum.video, new RTCPFeedback(senderSsrc, mediaSsrc, PSFBFeedbackTypesEnum.PLI));
+    }
+
     /// <summary>Applies the phone's SDP offer and returns the answer to send back over signaling.</summary>
     public async Task<string> CreateAnswerAsync(string remoteOfferSdp)
     {

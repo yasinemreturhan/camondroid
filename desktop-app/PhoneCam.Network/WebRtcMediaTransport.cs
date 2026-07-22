@@ -23,7 +23,9 @@ public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
 #pragma warning disable CS0067 // audio needs an Opus encoder on the Android side before this spike can wire it
     public event Action<ProtocolFrame>? AudioPcmReceived;
 #pragma warning restore CS0067
-    public event Action<RTCIceCandidate>? LocalIceCandidateGathered;
+
+    /// <summary>Fires a ready-to-send <see cref="IceCandidateMessage"/> -- see <see cref="ToWireMessage"/>.</summary>
+    public event Action<IceCandidateMessage>? LocalIceCandidateGathered;
 
     public WebRtcMediaTransport(RTCConfiguration? configuration = null)
     {
@@ -34,8 +36,24 @@ public sealed class WebRtcMediaTransport : IMediaTransport, IAsyncDisposable
             VideoNalReceived?.Invoke(new ProtocolFrame(ProtocolFrameType.VideoNal, H264AnnexB.DetectFlags(payload), 0, 0, payload));
         _peerConnection.onicecandidate += candidate =>
         {
-            if (candidate is not null) LocalIceCandidateGathered?.Invoke(candidate);
+            if (candidate is null) return;
+            LocalIceCandidateGathered?.Invoke(ToWireMessage(candidate));
         };
+    }
+
+    /// <summary>
+    /// SIPSorcery's own <c>candidate</c> string omits the "candidate:" SDP-attribute prefix
+    /// that the wire format (and Google's real WebRTC on Android) requires, and its sdpMid is
+    /// always null since it only sets sdpMLineIndex. A real device crashed with "RTC_CHECK
+    /// failed: !env-&gt;ExceptionCheck()" inside Java_org_webrtc_PeerConnection_nativeAddIceCandidate
+    /// because of this -- confirmed by generating a real SIPSorcery answer/candidate pair and
+    /// inspecting it directly, not guessed. This session only ever has one video m-line, so a
+    /// missing mid defaults to "0" to match the mid SIPSorcery actually negotiates.
+    /// </summary>
+    public static IceCandidateMessage ToWireMessage(RTCIceCandidate candidate)
+    {
+        var sdpMid = string.IsNullOrEmpty(candidate.sdpMid) ? "0" : candidate.sdpMid;
+        return new IceCandidateMessage(PhoneCamProtocol.Version, sdpMid, candidate.sdpMLineIndex, "candidate:" + candidate.candidate);
     }
 
     public RTCPeerConnectionState ConnectionState => _peerConnection.connectionState;

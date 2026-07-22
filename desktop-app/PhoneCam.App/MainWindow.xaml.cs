@@ -191,9 +191,7 @@ public partial class MainWindow : Window
         {
             if (session == _activeSession) _videoPipeline?.TryWrite(frame.Payload, (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
         };
-        transport.LocalIceCandidateGathered += candidate => _ = session.SendIceCandidateAsync(
-            new IceCandidateMessage(PhoneCamProtocol.Version, candidate.sdpMid, candidate.sdpMLineIndex, candidate.ToString()),
-            _lifetime.Token);
+        transport.LocalIceCandidateGathered += candidate => _ = session.SendIceCandidateAsync(candidate, _lifetime.Token);
         try
         {
             var answerSdp = await transport.CreateAnswerAsync(offer.Sdp);

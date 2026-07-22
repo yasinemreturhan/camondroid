@@ -15,7 +15,8 @@ public sealed class WebRtcMediaTransportTests
 
         var videoNal = new TaskCompletionSource<ProtocolFrame>();
         transport.VideoNalReceived += frame => videoNal.TrySetResult(frame);
-        transport.LocalIceCandidateGathered += candidate => phone.AddRemoteIceCandidate(candidate.ToString(), candidate.sdpMid, candidate.sdpMLineIndex);
+        transport.LocalIceCandidateGathered += candidate =>
+            phone.AddRemoteIceCandidate(candidate.Candidate, candidate.SdpMid, (ushort)candidate.SdpMLineIndex);
         phone.OnLocalIceCandidate += (candidate, sdpMid, sdpMLineIndex) =>
             transport.AddRemoteIceCandidate(new IceCandidateMessage(PhoneCamProtocol.Version, sdpMid, sdpMLineIndex, candidate));
 
@@ -32,6 +33,35 @@ public sealed class WebRtcMediaTransportTests
         Assert.Equal(ProtocolFrameType.VideoNal, received.Type);
         Assert.Equal(ProtocolFrameFlags.KeyFrame, received.Flags);
         Assert.Equal(keyFrame, received.Payload);
+    }
+
+    /// <summary>
+    /// Real crash from a user's device: SIPSorcery's RTCIceCandidate.candidate omits the
+    /// "candidate:" SDP-attribute prefix that the wire format (and Google's real WebRTC on
+    /// Android) requires, and sdpMid is always null since SIPSorcery only sets sdpMLineIndex.
+    /// Sending either straight through made Android's native WebRTC abort with "RTC_CHECK
+    /// failed: !env->ExceptionCheck()" inside nativeAddIceCandidate. Confirmed by generating a
+    /// real SIPSorcery answer/candidate pair and inspecting its fields directly (see
+    /// docs/transport-evolution.md T2 notes), not guessed. This constructs a real
+    /// RTCIceCandidate the same way SIPSorcery's own gathering does (bare candidate string, no
+    /// mid) rather than mocking the shape of the bug.
+    /// </summary>
+    [Fact]
+    public void ToWireMessageAddsTheCandidatePrefixAndDefaultsAMissingMid()
+    {
+        var raw = new RTCIceCandidate(
+            new RTCIceCandidateInit
+            {
+                candidate = "598133509 1 udp 2113937663 172.19.7.33 54044 typ host generation 0",
+                sdpMid = null,
+                sdpMLineIndex = 0,
+            });
+
+        var wireMessage = WebRtcMediaTransport.ToWireMessage(raw);
+
+        Assert.Equal("candidate:598133509 1 udp 2113937663 172.19.7.33 54044 typ host generation 0", wireMessage.Candidate);
+        Assert.Equal("0", wireMessage.SdpMid);
+        Assert.Equal(0, wireMessage.SdpMLineIndex);
     }
 
     [Theory]

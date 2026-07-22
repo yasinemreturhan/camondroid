@@ -300,8 +300,21 @@ class CameraStreamingService : Service() {
         if (useWebRtc) {
             val transport = WebRtcMediaTransport(applicationContext, signaling, this)
             webRtcTransport = transport
-            transport.start(requestedCameraId, requestedProfile.size.width, requestedProfile.size.height, requestedProfile.fps)
-            transport.createAndSendOffer()
+            try {
+                transport.start(requestedCameraId, requestedProfile.size.width, requestedProfile.size.height, requestedProfile.fps)
+                transport.createAndSendOffer()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                StreamingServiceStateStore.update(
+                    StreamingServiceState.Error(
+                        "WebRTC (deneysel) başlatılamadı (${throwable::class.java.simpleName}): ${throwable.message}. " +
+                            "Transport'u PCP1/TCP'ye çevirip tekrar dene.",
+                        "WEBRTC_START_FAILED",
+                    ),
+                )
+                throw throwable
+            }
         } else {
             val queue = Channel<EncodedVideoFrame>(
                 capacity = VIDEO_QUEUE_CAPACITY,

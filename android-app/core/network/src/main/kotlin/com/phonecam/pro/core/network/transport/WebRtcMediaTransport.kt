@@ -5,7 +5,9 @@ import com.phonecam.pro.core.network.WireIceCandidate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
@@ -13,6 +15,7 @@ import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
@@ -33,30 +36,30 @@ import kotlin.coroutines.resumeWithException
  * WebRTC owns capture and encoding here (Camera2Capturer + its own hardware encoder), not the
  * existing [com.phonecam.pro.core.media.H264SurfaceEncoder] pipeline used by [Pcp1Transport].
  *
- * NOT verified beyond compilation in this environment: PeerConnectionFactory requires the
- * native jingle_peerconnection_so library, which only loads on a real Android runtime (device
- * or emulator with a matching ABI), not a plain JVM unit test. Test on a physical device
- * before relying on this class.
+ * All calls into the WebRTC SDK run on [Dispatchers.Main]: PeerConnectionFactory,
+ * Camera2Enumerator and SurfaceTextureHelper create Handlers bound to the calling thread and
+ * crash with "Looper.prepare() wasn't called" if invoked from [Dispatchers.Default], which is
+ * what this class was originally (incorrectly) driven from.
  */
 class WebRtcMediaTransport(
     private val context: Context,
     private val signaling: SignalingTransport,
     private val scope: CoroutineScope,
 ) {
-    private val eglBase: EglBase = EglBase.create()
+    private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
     private var capturer: CameraVideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
 
-    fun start(cameraId: String, width: Int, height: Int, fps: Int) {
+    suspend fun start(cameraId: String, width: Int, height: Int, fps: Int): Unit = withContext(Dispatchers.Main) {
         check(peerConnection == null) { "WebRtcMediaTransport already started" }
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
-                .createInitializationOptions(),
-        )
-        val encoderFactory = DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true)
-        val decoderFactory = DefaultVideoDecoderFactory(eglBase.eglBaseContext)
+        ensureFactoryInitialized()
+
+        val base = EglBase.create()
+        eglBase = base
+        val encoderFactory = DefaultVideoEncoderFactory(base.eglBaseContext, true, true)
+        val decoderFactory = DefaultVideoDecoderFactory(base.eglBaseContext)
         val createdFactory = PeerConnectionFactory.builder()
             .setVideoEncoderFactory(encoderFactory)
             .setVideoDecoderFactory(decoderFactory)
@@ -64,10 +67,10 @@ class WebRtcMediaTransport(
         factory = createdFactory
 
         val enumerator = Camera2Enumerator(context)
-        val createdCapturer = enumerator.createCapturer(cameraId, null)
+        val createdCapturer = enumerator.createCapturer(cameraId, NoopCameraEventsHandler)
             ?: error("Camera2Enumerator could not create a capturer for camera $cameraId")
         capturer = createdCapturer
-        val helper = SurfaceTextureHelper.create("WebRtcCaptureThread", eglBase.eglBaseContext)
+        val helper = SurfaceTextureHelper.create("WebRtcCaptureThread", base.eglBaseContext)
         surfaceTextureHelper = helper
         val videoSource = createdFactory.createVideoSource(false)
         createdCapturer.initialize(helper, context.applicationContext, videoSource.capturerObserver)
@@ -82,35 +85,52 @@ class WebRtcMediaTransport(
     }
 
     /** Creates a local SDP offer, sets it as the local description, and sends it over [signaling]. */
-    suspend fun createAndSendOffer() {
+    suspend fun createAndSendOffer(): Unit = withContext(Dispatchers.Main) {
         val connection = peerConnection ?: error("start() has not been called")
-        val offer = createSdp { observer -> connection.createOffer(observer, org.webrtc.MediaConstraints()) }
+        val offer = createSdp { observer -> connection.createOffer(observer, MediaConstraints()) }
         setLocalDescription(connection, offer)
         signaling.send(WebRtcSignalingCodec.offerFrame(offer.description))
     }
 
     /** Applies an SDP answer received from the desktop over [signaling]. */
-    suspend fun onRemoteAnswer(sdp: String) {
+    suspend fun onRemoteAnswer(sdp: String): Unit = withContext(Dispatchers.Main) {
         val connection = peerConnection ?: error("start() has not been called")
         setRemoteDescription(connection, SessionDescription(SessionDescription.Type.ANSWER, sdp))
     }
 
-    fun onRemoteIceCandidate(candidate: WireIceCandidate) {
+    suspend fun onRemoteIceCandidate(candidate: WireIceCandidate): Unit = withContext(Dispatchers.Main) {
         peerConnection?.addIceCandidate(IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex, candidate.candidate))
     }
 
+    /** Synchronous teardown so it can be called from non-suspend lifecycle callbacks (onDestroy etc.). */
     fun stop() {
-        runCatching { capturer?.stopCapture() }
-        peerConnection?.close()
-        peerConnection?.dispose()
-        capturer?.dispose()
-        surfaceTextureHelper?.dispose()
-        factory?.dispose()
-        eglBase.release()
-        peerConnection = null
-        capturer = null
-        surfaceTextureHelper = null
-        factory = null
+        if (peerConnection == null && capturer == null) return
+        runBlocking(Dispatchers.Main.immediate) {
+            runCatching { capturer?.stopCapture() }
+            peerConnection?.close()
+            peerConnection?.dispose()
+            capturer?.dispose()
+            surfaceTextureHelper?.dispose()
+            factory?.dispose()
+            eglBase?.release()
+            peerConnection = null
+            capturer = null
+            surfaceTextureHelper = null
+            factory = null
+            eglBase = null
+        }
+    }
+
+    private fun ensureFactoryInitialized() {
+        if (factoryInitialized) return
+        synchronized(Companion) {
+            if (factoryInitialized) return
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                    .createInitializationOptions(),
+            )
+            factoryInitialized = true
+        }
     }
 
     private inner class PeerConnectionObserver : PeerConnection.Observer {
@@ -139,7 +159,18 @@ class WebRtcMediaTransport(
         override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) = Unit
     }
 
+    private object NoopCameraEventsHandler : CameraVideoCapturer.CameraEventsHandler {
+        override fun onCameraError(errorDescription: String) = Unit
+        override fun onCameraDisconnected() = Unit
+        override fun onCameraFreezed(errorDescription: String) = Unit
+        override fun onCameraOpening(cameraName: String) = Unit
+        override fun onFirstFrameAvailable() = Unit
+        override fun onCameraClosed() = Unit
+    }
+
     private companion object {
+        @Volatile private var factoryInitialized = false
+
         suspend fun createSdp(create: (SdpObserver) -> Unit): SessionDescription =
             suspendCancellableCoroutine { continuation ->
                 create(

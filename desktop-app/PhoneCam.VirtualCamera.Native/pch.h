@@ -9,6 +9,8 @@
 #include <mfidl.h>
 #include <mfvirtualcamera.h>
 #include <combaseapi.h>
+#include <string>
+#include <memory>
 
 #define RESULT_DIAGNOSTICS_LEVEL 4
 
@@ -21,6 +23,7 @@
 #include "MediaStream.h"
 #include "MediaSource.h"
 #include "MediaSourceActivate.h"
+#include "Registration.h"
 
 namespace winrt
 {

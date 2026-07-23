@@ -43,11 +43,56 @@ class ThermalPolicyTest {
         assertEquals(720, decision.maximumHeight)
     }
 
-    private fun snapshot(status: ThermalStatus) = ThermalSnapshot(
+    @Test
+    fun `low battery warns without stopping`() {
+        val decision = ThermalPolicy.evaluate(snapshot(ThermalStatus.NONE, batteryPercent = 15))
+
+        assertEquals(ThermalWarning.LOW_BATTERY, decision.warning)
+        assertFalse(decision.stopImmediately)
+    }
+
+    @Test
+    fun `low battery does not override a more specific thermal warning`() {
+        val decision = ThermalPolicy.evaluate(snapshot(ThermalStatus.SEVERE, batteryPercent = 15))
+
+        assertEquals(ThermalWarning.SEVERE_HEATING, decision.warning)
+    }
+
+    @Test
+    fun `critical battery forces an immediate stop`() {
+        val decision = ThermalPolicy.evaluate(snapshot(ThermalStatus.NONE, batteryPercent = 5))
+
+        assertTrue(decision.stopImmediately)
+        assertEquals(ThermalWarning.CRITICAL_BATTERY, decision.warning)
+        assertEquals(0f, decision.bitrateScale)
+    }
+
+    @Test
+    fun `critical battery overrides an already elevated thermal status`() {
+        val decision = ThermalPolicy.evaluate(snapshot(ThermalStatus.MODERATE, batteryPercent = 3))
+
+        assertTrue(decision.stopImmediately)
+        assertEquals(ThermalWarning.CRITICAL_BATTERY, decision.warning)
+    }
+
+    @Test
+    fun `charging nudges an unrestricted status to light caps`() {
+        val decision = ThermalPolicy.evaluate(snapshot(ThermalStatus.NONE, charging = true))
+
+        assertEquals(ThermalStatus.NONE, decision.effectiveStatus)
+        assertEquals(0.9f, decision.bitrateScale)
+        assertEquals(ThermalWarning.LIGHT_HEATING, decision.warning)
+    }
+
+    private fun snapshot(
+        status: ThermalStatus,
+        batteryPercent: Int? = 80,
+        charging: Boolean = false,
+    ) = ThermalSnapshot(
         status = status,
         headroom = null,
-        batteryPercent = 80,
-        charging = false,
+        batteryPercent = batteryPercent,
+        charging = charging,
         powerSaveMode = false,
     )
 }

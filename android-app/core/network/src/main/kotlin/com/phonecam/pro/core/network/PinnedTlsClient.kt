@@ -21,6 +21,7 @@ class PinnedTlsClient {
         port: Int,
         certificateSha256: String,
         connectTimeoutMillis: Int = 5_000,
+        streamReadTimeoutMillis: Int = STREAM_READ_TIMEOUT_MILLIS,
     ): ProtocolConnection = withContext(Dispatchers.IO) {
         val expectedFingerprint = certificateSha256.lowercase().replace(":", "")
         val trustManager = object : X509TrustManager {
@@ -52,8 +53,16 @@ class PinnedTlsClient {
         socket.connect(InetSocketAddress(host, port), connectTimeoutMillis)
         socket.soTimeout = 15_000
         socket.startHandshake()
-        socket.soTimeout = 0
+        // Bounded, not infinite: paired with an active PING sender, this turns a silent
+        // transport loss (cable pull, network route change) into a prompt SocketTimeoutException
+        // instead of a read that blocks until the OS eventually notices.
+        socket.soTimeout = streamReadTimeoutMillis
         ProtocolConnection(socket)
+    }
+
+    companion object {
+        const val PING_INTERVAL_MILLIS = 5_000L
+        const val STREAM_READ_TIMEOUT_MILLIS = 20_000
     }
 }
 

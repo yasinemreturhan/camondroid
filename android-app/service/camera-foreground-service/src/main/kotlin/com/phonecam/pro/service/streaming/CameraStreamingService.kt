@@ -15,8 +15,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.phonecam.pro.core.common.ThermalDecision
 import com.phonecam.pro.core.common.ThermalPolicy
 import com.phonecam.pro.core.common.ThermalSnapshot
+import com.phonecam.pro.core.common.ThermalWarning
 import com.phonecam.pro.core.common.VideoProfile
 import com.phonecam.pro.core.common.VideoSize
 import com.phonecam.pro.core.media.EncodedVideoFrame
@@ -367,12 +369,19 @@ class CameraStreamingService : Service() {
                 }
             }
         }
+        val heartbeat = launch {
+            while (isActive) {
+                connection.write(ProtocolFrame(ProtocolFrameType.PING))
+                delay(PinnedTlsClient.PING_INTERVAL_MILLIS)
+            }
+        }
         val encoderFailure = launch { throw encoderErrors.receive() }
-        writer.invokeOnCompletion { reader.cancel(); telemetry.cancel(); encoderFailure.cancel() }
-        reader.invokeOnCompletion { writer.cancel(); telemetry.cancel(); encoderFailure.cancel() }
-        encoderFailure.invokeOnCompletion { writer.cancel(); reader.cancel(); telemetry.cancel() }
+        writer.invokeOnCompletion { reader.cancel(); telemetry.cancel(); heartbeat.cancel(); encoderFailure.cancel() }
+        reader.invokeOnCompletion { writer.cancel(); telemetry.cancel(); heartbeat.cancel(); encoderFailure.cancel() }
+        heartbeat.invokeOnCompletion { writer.cancel(); reader.cancel(); telemetry.cancel(); encoderFailure.cancel() }
+        encoderFailure.invokeOnCompletion { writer.cancel(); reader.cancel(); telemetry.cancel(); heartbeat.cancel() }
         try {
-            joinAll(writer, reader, telemetry, encoderFailure)
+            joinAll(writer, reader, telemetry, heartbeat, encoderFailure)
         } finally {
             audioCaptureJob.cancelAndJoin()
             audioQueue.close()
@@ -481,7 +490,7 @@ class CameraStreamingService : Service() {
     private fun applyThermalPolicy(snapshot: ThermalSnapshot) {
         val decision = ThermalPolicy.evaluate(snapshot)
         if (decision.stopImmediately && !safetyStopped) {
-            stopForThermalSafety(snapshot)
+            stopForThermalSafety(decision, snapshot)
             return
         }
         val gracePeriodSeconds = decision.stopGracePeriodSeconds
@@ -489,8 +498,9 @@ class CameraStreamingService : Service() {
             criticalStopJob = serviceScope.launch {
                 delay(gracePeriodSeconds * 1_000L)
                 val latest = telemetryMonitor.snapshot.value
-                if (ThermalPolicy.evaluate(latest).stopGracePeriodSeconds != null) {
-                    stopForThermalSafety(latest)
+                val latestDecision = ThermalPolicy.evaluate(latest)
+                if (latestDecision.stopGracePeriodSeconds != null) {
+                    stopForThermalSafety(latestDecision, latest)
                 }
             }
         } else if (gracePeriodSeconds == null) {
@@ -513,14 +523,17 @@ class CameraStreamingService : Service() {
         }
     }
 
-    private fun stopForThermalSafety(snapshot: ThermalSnapshot) {
+    private fun stopForThermalSafety(decision: ThermalDecision, snapshot: ThermalSnapshot) {
         if (safetyStopped) return
         safetyStopped = true
         criticalStopJob?.cancel()
         criticalStopJob = null
-        StreamingServiceStateStore.update(
-            StreamingServiceState.SafetyStopped("Telefon termal güvenlik nedeniyle yayını durdurdu: ${snapshot.status}"),
-        )
+        val message = if (decision.warning == ThermalWarning.CRITICAL_BATTERY) {
+            "Telefon batarya seviyesi kritik olduğu için yayını durdurdu: %${snapshot.batteryPercent}"
+        } else {
+            "Telefon termal güvenlik nedeniyle yayını durdurdu: ${snapshot.status}"
+        }
+        StreamingServiceStateStore.update(StreamingServiceState.SafetyStopped(message))
         activeConnection?.close()
         sessionJob?.cancel()
         encoder.stop()

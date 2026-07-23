@@ -21,12 +21,18 @@ public sealed class PhoneCamServer : IAsyncDisposable
     private CancellationTokenSource? _lifetime;
     private ProtocolConnection? _activeConnection;
     private int _clientSequence;
+    private readonly TimeSpan _idleTimeout;
 
-    public PhoneCamServer(DesktopIdentity identity, IPairedDeviceStore pairedDevices, PairingOfferManager offers)
+    public PhoneCamServer(
+        DesktopIdentity identity,
+        IPairedDeviceStore pairedDevices,
+        PairingOfferManager offers,
+        TimeSpan? idleTimeout = null)
     {
         _identity = identity;
         _pairedDevices = pairedDevices;
         _offers = offers;
+        _idleTimeout = idleTimeout ?? TimeSpan.FromSeconds(20);
     }
 
     public event Action<PairedDevice>? PairingCompleted;
@@ -211,7 +217,21 @@ public sealed class PhoneCamServer : IAsyncDisposable
             connectedNotified = true;
             while (!cancellationToken.IsCancellationRequested)
             {
-                var frame = await connection.ReadAsync(cancellationToken).ConfigureAwait(false);
+                ProtocolFrame frame;
+                using (var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    idleCts.CancelAfter(_idleTimeout);
+                    try
+                    {
+                        frame = await connection.ReadAsync(idleCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        // No frame (including the phone's periodic Ping) within _idleTimeout: treat
+                        // as a lost transport, same cleanup path as an explicit End frame below.
+                        return;
+                    }
+                }
                 switch (frame.Type)
                 {
                     case ProtocolFrameType.VideoConfig:

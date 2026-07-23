@@ -35,9 +35,17 @@ status placeholder, current-user registration ve OBS/Zoom/Teams/Discord testleri
 
 ### Faz 7 — USB
 
-USB tethering adaptör seçimi ve sistem ayarı yönlendirmesi geliştirme ağacında
-başladı. Sonraki kapılar fiziksel Windows/Linux/Android matrisi, route-change
-reconnect, WebRTC ölçümü; ardından ayrı AOA spike ve şarj kaynaklı thermal policy.
+USB tethering adaptör seçimi ve sistem ayarı yönlendirmesi tamam. Bağlantı kaybı
+artık aktif PING/PONG kalp atışı ve sınırlı okuma timeout'una dayanıyor (Android
+periyodik ping gönderir; Android ve masaüstü simetrik idle-timeout ile sessiz
+kalan bağlantıyı bırakır), böylece kablo çıkışı/route değişimi eskisi gibi
+sınırsız blocking read'de asılı kalmıyor ve masaüstü ölü bağlantıyı serbest
+bırakarak telefonun "başka oturum aktif" hatası almadan yeniden bağlanmasına
+izin veriyor. Şarj/batarya artık `ThermalPolicy` girdisi: %15 uyarı, %5 koşulsuz
+acil durdurma, şarjda NONE için hafif ek ihtiyat; hepsi birim testli. Sonraki
+kapılar fiziksel Windows/Linux/Android matrisi ve WebRTC ölçümü; ardından ayrı
+AOA spike. Kamera/encoder'ı reconnect penceresinde canlı tutma (şu an her
+denemede sıfırdan açılıyor) ayrı ve daha riskli bir iş olarak kalıyor.
 
 ### Faz 8–10
 

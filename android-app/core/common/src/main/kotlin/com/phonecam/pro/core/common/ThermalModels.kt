@@ -23,11 +23,13 @@ data class ThermalDecision(
     val warning: ThermalWarning?,
 )
 
-enum class ThermalWarning { LIGHT_HEATING, QUALITY_REDUCED, SEVERE_HEATING, STOP_IMMINENT, SAFETY_STOP }
+enum class ThermalWarning { LIGHT_HEATING, QUALITY_REDUCED, SEVERE_HEATING, STOP_IMMINENT, SAFETY_STOP, LOW_BATTERY, CRITICAL_BATTERY }
 
 /** Mandatory protection policy. Callers may choose standard or aggressive, never disabled. */
 object ThermalPolicy {
     private const val CRITICAL_GRACE_PERIOD_SECONDS = 30
+    private const val LOW_BATTERY_WARNING_PERCENT = 15
+    private const val CRITICAL_BATTERY_STOP_PERCENT = 5
 
     fun evaluate(
         snapshot: ThermalSnapshot,
@@ -38,8 +40,35 @@ object ThermalPolicy {
         } else {
             snapshot.status
         }
+        // Charging adds its own heat load on top of encoding; treat an otherwise-unrestricted
+        // state as LIGHT for cap purposes only (effectiveStatus keeps reporting the real thermal read).
+        val tableStatus = if (snapshot.charging && effective == ThermalStatus.NONE) {
+            ThermalStatus.LIGHT
+        } else {
+            effective
+        }
+        val base = decisionTable(effective, tableStatus)
+        val batteryPercent = snapshot.batteryPercent
 
-        return when (effective) {
+        return when {
+            batteryPercent != null && batteryPercent <= CRITICAL_BATTERY_STOP_PERCENT -> ThermalDecision(
+                effectiveStatus = effective,
+                bitrateScale = 0f,
+                maximumFps = 0,
+                maximumHeight = 0,
+                disableHeavyFilters = true,
+                stopImmediately = true,
+                stopGracePeriodSeconds = null,
+                warning = ThermalWarning.CRITICAL_BATTERY,
+            )
+            batteryPercent != null && batteryPercent <= LOW_BATTERY_WARNING_PERCENT && base.warning == null ->
+                base.copy(warning = ThermalWarning.LOW_BATTERY)
+            else -> base
+        }
+    }
+
+    private fun decisionTable(effective: ThermalStatus, tableStatus: ThermalStatus): ThermalDecision {
+        return when (tableStatus) {
             ThermalStatus.NONE, ThermalStatus.UNKNOWN -> ThermalDecision(
                 effectiveStatus = effective,
                 bitrateScale = 1f,

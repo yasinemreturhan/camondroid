@@ -47,6 +47,54 @@ public sealed class PhoneCamServerTests
         Assert.Equal("Test PC", authAck.ComputerName);
     }
 
+    [Fact]
+    public async Task IdleConnectionIsReleasedSoThePhoneCanReconnect()
+    {
+        using var certificate = CreateCertificate();
+        var identity = new DesktopIdentity("computer-1", "Test PC", certificate);
+        var devices = new InMemoryPairedDeviceStore();
+        var offers = new PairingOfferManager();
+        await using var server = new PhoneCamServer(identity, devices, offers, TimeSpan.FromMilliseconds(200));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await server.StartAsync(0, timeout.Token);
+        var offer = offers.Create("127.0.0.1", server.Port, identity.CertificateSha256);
+
+        string token;
+        await using (var pairing = await ConnectAsync(server.Port, timeout.Token))
+        {
+            await pairing.WriteAsync(
+                ProtocolFrame.Json(
+                    ProtocolFrameType.PairRequest,
+                    new PairRequest(1, offer.Nonce, offer.OneTimeSecret, "phone-1", "Test Phone")),
+                timeout.Token);
+            var ack = (await pairing.ReadAsync(timeout.Token)).Deserialize<PairAck>();
+            token = ack.DeviceToken;
+        }
+
+        var disconnected = new TaskCompletionSource();
+        server.PhoneDisconnected += () => disconnected.TrySetResult();
+
+        // Authenticate but never send another frame, simulating a cable pull: the socket stays
+        // open (no FIN/RST) while the phone is simply gone. Left undisposed on purpose.
+        var stale = await ConnectAsync(server.Port, timeout.Token);
+        await stale.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-1", token, "Test Phone")),
+            timeout.Token);
+        var staleAck = (await stale.ReadAsync(timeout.Token)).Deserialize<AuthAck>();
+        Assert.True(staleAck.Accepted);
+
+        await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await using var reconnected = await ConnectAsync(server.Port, timeout.Token);
+        await reconnected.WriteAsync(
+            ProtocolFrame.Json(ProtocolFrameType.AuthRequest, new AuthRequest(1, "phone-1", token, "Test Phone")),
+            timeout.Token);
+        var reconnectedAck = (await reconnected.ReadAsync(timeout.Token)).Deserialize<AuthAck>();
+
+        Assert.True(reconnectedAck.Accepted);
+        await stale.DisposeAsync();
+    }
+
     private static async Task<ProtocolConnection> ConnectAsync(int port, CancellationToken cancellationToken)
     {
         var tcp = new TcpClient { NoDelay = true };

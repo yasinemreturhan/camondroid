@@ -18,8 +18,13 @@ public sealed class FakeNativeVirtualCamera : INativeVirtualCamera
     public bool ShutdownCalled { get; private set; }
     public VirtualCameraPlaceholderState? LastPlaceholderState { get; private set; }
 
+    /// <summary>Simulates the native DLL not being deployed yet (DllNotFoundException etc.).</summary>
+    public bool ThrowOnCreate { get; set; }
+    public bool ThrowOnPushFrame { get; set; }
+
     public int Create(string friendlyName, out IntPtr handle)
     {
+        if (ThrowOnCreate) throw new DllNotFoundException("PhoneCam.VirtualCamera.Native.dll");
         CreateCalled = true;
         handle = new IntPtr(1);
         return CreateResult;
@@ -43,8 +48,11 @@ public sealed class FakeNativeVirtualCamera : INativeVirtualCamera
         return ShutdownResult;
     }
 
-    public int PushFrame(IntPtr handle, byte[] nv12, uint width, uint height, uint stride, long timestampUs) =>
-        PushFrameResult;
+    public int PushFrame(IntPtr handle, byte[] nv12, uint width, uint height, uint stride, long timestampUs)
+    {
+        if (ThrowOnPushFrame) throw new DllNotFoundException("PhoneCam.VirtualCamera.Native.dll");
+        return PushFrameResult;
+    }
 
     public int SetPlaceholderState(IntPtr handle, VirtualCameraPlaceholderState state)
     {

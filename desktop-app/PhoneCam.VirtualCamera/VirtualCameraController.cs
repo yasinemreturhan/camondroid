@@ -5,6 +5,11 @@ namespace PhoneCam.VirtualCamera;
 /// EnsureStartedAsync must be awaited from a background thread (Task.Run), never from
 /// the UI/Dispatcher thread: MFCreateVirtualCamera can deadlock on the UI thread while
 /// showing the camera-privacy consent prompt (documented Microsoft Learn warning).
+///
+/// Every call into INativeVirtualCamera is caught broadly: until the user's first
+/// successful Windows build, PhoneCam.VirtualCamera.Native.dll does not exist yet, and
+/// even afterward this is a new, less-proven subsystem. A problem here must degrade to
+/// "no virtual camera this session," never take down the live video preview with it.
 /// </summary>
 public sealed class VirtualCameraController : IVirtualCameraFrameSink
 {
@@ -37,24 +42,33 @@ public sealed class VirtualCameraController : IVirtualCameraFrameSink
 
             State = VirtualCameraLifecycleState.Registering;
 
-            var createHr = _native.Create(friendlyName, out _handle);
-            if (createHr != 0)
+            try
+            {
+                var createHr = _native.Create(friendlyName, out _handle);
+                if (createHr != 0)
+                {
+                    State = VirtualCameraLifecycleState.Failed;
+                    LastError = VirtualCameraErrorMapper.ToFriendlyMessage(createHr);
+                    return false;
+                }
+
+                var startHr = _native.Start(_handle);
+                if (startHr != 0)
+                {
+                    State = VirtualCameraLifecycleState.Failed;
+                    LastError = VirtualCameraErrorMapper.ToFriendlyMessage(startHr);
+                    return false;
+                }
+
+                State = VirtualCameraLifecycleState.Running;
+                return true;
+            }
+            catch (Exception exception)
             {
                 State = VirtualCameraLifecycleState.Failed;
-                LastError = VirtualCameraErrorMapper.ToFriendlyMessage(createHr);
+                LastError = $"Sanal kamera modülü yüklenemedi ({exception.GetType().Name}).";
                 return false;
             }
-
-            var startHr = _native.Start(_handle);
-            if (startHr != 0)
-            {
-                State = VirtualCameraLifecycleState.Failed;
-                LastError = VirtualCameraErrorMapper.ToFriendlyMessage(startHr);
-                return false;
-            }
-
-            State = VirtualCameraLifecycleState.Running;
-            return true;
         }
     });
 
@@ -65,8 +79,15 @@ public sealed class VirtualCameraController : IVirtualCameraFrameSink
             if (State != VirtualCameraLifecycleState.Running) return;
         }
 
-        var nv12 = Bgra8888ToNv12Converter.Convert(bgra, width, height);
-        _native.PushFrame(_handle, nv12, (uint)width, (uint)height, (uint)width, timestampUs);
+        try
+        {
+            var nv12 = Bgra8888ToNv12Converter.Convert(bgra, width, height);
+            _native.PushFrame(_handle, nv12, (uint)width, (uint)height, (uint)width, timestampUs);
+        }
+        catch (Exception exception)
+        {
+            LastError = $"Sanal kameraya kare gönderilemedi ({exception.GetType().Name}).";
+        }
     }
 
     public void SetPlaceholderState(VirtualCameraPlaceholderState state)
@@ -76,7 +97,14 @@ public sealed class VirtualCameraController : IVirtualCameraFrameSink
             if (State != VirtualCameraLifecycleState.Running) return;
         }
 
-        _native.SetPlaceholderState(_handle, state);
+        try
+        {
+            _native.SetPlaceholderState(_handle, state);
+        }
+        catch (Exception exception)
+        {
+            LastError = $"Sanal kamera durumu güncellenemedi ({exception.GetType().Name}).";
+        }
     }
 
     public void Shutdown()
@@ -84,7 +112,14 @@ public sealed class VirtualCameraController : IVirtualCameraFrameSink
         lock (_gate)
         {
             if (State is VirtualCameraLifecycleState.Stopped or VirtualCameraLifecycleState.Idle) return;
-            _native.Shutdown(_handle);
+            try
+            {
+                _native.Shutdown(_handle);
+            }
+            catch (Exception)
+            {
+                // Best-effort: the process is going away regardless.
+            }
             State = VirtualCameraLifecycleState.Stopped;
         }
     }

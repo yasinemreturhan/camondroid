@@ -9,6 +9,7 @@ using PhoneCam.Media;
 using PhoneCam.Network;
 using PhoneCam.Obs;
 using PhoneCam.Security;
+using PhoneCam.VirtualCamera;
 using QRCoder;
 
 namespace PhoneCam.App;
@@ -34,6 +35,8 @@ public partial class MainWindow : Window
     private long _previousPresentedFrames;
     private long _previousSupersededFrames;
     private bool _refreshingPairingAddresses;
+    private readonly VirtualCameraController _virtualCamera =
+        new(new NativeVirtualCameraInterop(), Environment.OSVersion.Version.Build);
 
     public MainWindow()
     {
@@ -72,6 +75,7 @@ public partial class MainWindow : Window
                 WaitingPanel.Visibility = Visibility.Visible;
                 PreviewStatusText.Text = "Telefon yeniden bağlanıyor";
                 StatusText.Text = "Bağlantı kesildi; Android otomatik yeniden bağlanacak.";
+                _virtualCamera.SetPlaceholderState(VirtualCameraPlaceholderState.Disconnected);
             });
             _server.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
             _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
@@ -98,6 +102,7 @@ public partial class MainWindow : Window
             await _server.StartAsync(45820, _lifetime.Token);
             ShowNewPairingOffer();
             StatusText.Text = "Alıcı hazır. QR kodunu Android uygulamasıyla tarayın.";
+            _ = _virtualCamera.EnsureStartedAsync("PhoneCam"); // fire-and-forget: OBS/localhost path must not wait on this
         }
         catch (Exception exception)
         {
@@ -169,6 +174,7 @@ public partial class MainWindow : Window
                 frame.Bgra,
                 checked(frame.Width * 4),
                 0);
+            _virtualCamera.PushFrame(frame.Bgra, frame.Width, frame.Height, DateTimeOffset.UtcNow.Ticks / 10);
             _lastRenderedSequence = frame.Sequence;
             Interlocked.Increment(ref _presentedFrames);
         }
@@ -377,6 +383,7 @@ public partial class MainWindow : Window
     {
         CompositionTarget.Rendering -= CompositionTarget_Rendering;
         _previewStatsTimer.Stop();
+        _virtualCamera.Shutdown();
         Interlocked.Exchange(ref _latestDecodedFrame, null)?.Dispose();
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
         if (_audioPipeline is not null) await _audioPipeline.DisposeAsync();

@@ -14,6 +14,7 @@
     <ProjectReference Include="..\PhoneCam.Network\PhoneCam.Network.csproj" />
     <ProjectReference Include="..\PhoneCam.Media\PhoneCam.Media.csproj" />
     <ProjectReference Include="..\PhoneCam.Obs\PhoneCam.Obs.csproj" />
+    <ProjectReference Include="..\PhoneCam.VirtualCamera\PhoneCam.VirtualCamera.csproj" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 </Project>

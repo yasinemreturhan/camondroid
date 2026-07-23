@@ -97,6 +97,32 @@ public sealed class VirtualCameraControllerTests
     }
 
     [Fact]
+    public async Task MissingNativeDllOnCreateDoesNotThrowAndSetsFailedState()
+    {
+        var native = new FakeNativeVirtualCamera { ThrowOnCreate = true };
+        var controller = new VirtualCameraController(native, osBuildNumber: 22621);
+
+        var result = await controller.EnsureStartedAsync("PhoneCam");
+
+        Assert.False(result);
+        Assert.Equal(VirtualCameraLifecycleState.Failed, controller.State);
+        Assert.NotNull(controller.LastError);
+    }
+
+    [Fact]
+    public async Task MissingNativeDllOnPushFrameDoesNotThrow()
+    {
+        var native = new FakeNativeVirtualCamera { ThrowOnPushFrame = true };
+        var controller = new VirtualCameraController(native, osBuildNumber: 22621);
+        await controller.EnsureStartedAsync("PhoneCam");
+
+        var bgra = new byte[4 * 2 * 4];
+        controller.PushFrame(bgra, 4, 2, 0); // must not throw even though the native call does
+
+        Assert.Equal(VirtualCameraLifecycleState.Running, controller.State);
+    }
+
+    [Fact]
     public async Task ShutdownTransitionsToStoppedAndIsIdempotent()
     {
         var native = new FakeNativeVirtualCamera();

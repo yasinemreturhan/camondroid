@@ -1,0 +1,9 @@
+EXPORTS
+    PhoneCamVCam_Create
+    PhoneCamVCam_Start
+    PhoneCamVCam_Stop
+    PhoneCamVCam_Shutdown
+    PhoneCamVCam_PushFrame
+    PhoneCamVCam_SetPlaceholderState
+    DllGetClassObject       PRIVATE
+    DllCanUnloadNow         PRIVATE

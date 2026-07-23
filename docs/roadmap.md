@@ -30,8 +30,20 @@
 
 ### Faz 6 — Windows sanal kamera
 
-C++/WinRT custom Media Foundation source, `MFCreateVirtualCamera`, NV12 frame hub,
-status placeholder, current-user registration ve OBS/Zoom/Teams/Discord testleri.
+Spec ([docs/superpowers/specs/2026-07-23-windows-virtual-camera-design.md](superpowers/specs/2026-07-23-windows-virtual-camera-design.md))
+ve plan ([docs/superpowers/plans/2026-07-23-windows-virtual-camera.md](superpowers/plans/2026-07-23-windows-virtual-camera.md))
+yazıldı; v1 kapsamı Session lifetime, NV12-only, D3D11 yok, 5 düz renk
+placeholder, System lifetime/Windows 10/çoklu kamera ayrı faz. `PhoneCam.VirtualCamera`
+(yönetilen: BGRA→NV12 dönüşüm, lifecycle state machine, hata eşleme,
+`PhoneCam.App` bağlantısı) yazıldı ve bu ortamda derlenip test edildi.
+`PhoneCam.VirtualCamera.Native` (C++/WinRT `MFCreateVirtualCamera` custom
+media source, Microsoft'un genel `SimpleMediaSource` örneğinden uyarlandı,
+FrameHub, placeholder üretimi, HKCU CLSID self-registration) yazıldı ama bu
+ortamda Windows toolchain'i olmadığı için hiç derlenmedi — ilk Windows 11
+build'i kabul kapısıdır, plan bunun için düşük riskli bir Milestone 0
+(sadece düz mavi kare üreten minimal source) sıralıyor. Sonraki adım
+kullanıcının Windows 11 makinesinde derleyip OBS/Zoom/Teams/Discord'da
+gerçek testtir.
 
 ### Faz 7 — USB
 

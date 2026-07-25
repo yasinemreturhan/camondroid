@@ -1,12 +1,28 @@
-# Session Resume — 2026-07-25 (güncelleme)
+# Session Resume — 2026-07-25 (güncelleme 2)
 
 _İlk oluşturulma: 2026-07-23. Bu dosya artık git'te takip ediliyor (`dev` branch).
 Eski içerik silinmeden, aşağıdaki bölümler halinde güncellendi._
 
+## ÖNEMLİ — dev artık main'in WebRTC işini de içeriyor (07-25, güncelleme 2)
+
+`origin/main`'de, bu dosyanın önceki versiyonunun bahsetmediği **13 commit'lik
+ayrı bir geliştirme hattı** bulundu: Android/Windows arası WebRTC transport
+katmanı — signaling, ICE/SDP adaylarının sıraya alınması ve Android WebRTC
+parser'ına uygun formatlanması, H.264 packetization-mode/profile-level-id,
+OBS relay yolunda ses-video senkron düzeltmesi, çoklu telefon bağlantısı
+desteği (T4), gerçek cihazda doğrulanmış instrumented test. Bu hat
+`feature/windows-obs-plugin` → `dev` hattından tamamen bağımsız gelişmiş.
+
+Commit `069f933` ile **main → dev merge edildi, çakışma çıkmadı** (41 dosya,
+brace-balance sanity check temiz). `dotnet`/`gradle` bu sandbox'ta kurulu
+değil, gerçek bir build burada çalıştırılamadı — **yeni bir session gerçek
+bir toolchain'de (Windows/CI) build'i doğrulamalı**, kod sadece statik olarak
+incelendi. main'deki 13 commit'in tam listesi aşağıda Geçmiş bölümünde.
+
 ## Proje özeti
 
 Android telefonu Windows bilgisayarda düşük gecikmeli sanal kamera olarak
-kullanan uygulama (camondroid / PhoneCam Pro). İki dağıtım yolu var:
+kullanan uygulama (camondroid / PhoneCam Pro). Üç eş zamanlı geliştirme hattı var:
 
 1. **OBS Studio eklentisi** (native C plugin, `obs-plugin/phonecam-pro/`) —
    telefon görüntüsünü doğrudan OBS kaynağı olarak sunar. Sadece OBS
@@ -14,6 +30,9 @@ kullanan uygulama (camondroid / PhoneCam Pro). İki dağıtım yolu var:
 2. **Windows sanal kamerası** (`MFCreateVirtualCamera`, Media Foundation,
    .NET 8) — telefon görüntüsünü Windows'un sistem geneli kamera listesine
    sanal cihaz olarak ekler; Meet/Teams/Zoom/OBS dahil her uygulamada çalışır.
+3. **WebRTC transport katmanı** — Android/Desktop arası düşük gecikmeli
+   iletişim için signaling + ICE/SDP + çoklu bağlantı desteği (yukarı bkz,
+   07-25'te main'den dev'e alındı).
 
 Kullanıcı kararı (07-23): **Windows sanal kamera yolu önceliklidir.** OBS
 eklentisi bu kararla deprioritize edildi ama terk edilmedi — bkz. aşağı.
@@ -108,3 +127,18 @@ Bu proje üzerinde eşzamanlı birden fazla supermux session'ı var — dikkatli
 - (07-25) `feature/windows-obs-plugin` HEAD'inden yeni `dev` branch'i
   oluşturuldu ve `origin/dev` olarak push edildi (önceden `dev` branch'i
   yoktu). Bu dosyanın güncel hâli `dev` üzerinde commit edildi.
+- (07-25, güncelleme 2) `origin/main`'deki 13 WebRTC commit'i `dev`'e merge
+  edildi (`069f933`), çakışmasız:
+  - `bb9cb86` signaling/media transport adapter sınırı (T1)
+  - `6aa53e8` WebRTC signaling şeması + media transport spike (T2)
+  - `63c7d88` deneysel WebRTC yolu canlı uygulamaya opt-in toggle ile bağlandı
+  - `afaed60` WebRtcMediaTransport SDK çağrıları main thread'e taşındı (fix)
+  - `bd917d4` çoklu eşzamanlı telefon bağlantısı desteği (T4 transport katmanı)
+  - `6199c6b` instrumented WebRtcMediaTransport testi, gerçek emülatörde doğrulandı
+  - `a4685d9` OBS relay yolunda ses-video senkron düzeltmesi
+  - `bae97f7` SDP cevabından önce gelen ICE adaylarının sıraya alınması (fix)
+  - `5fef417` ICE adaylarının Android WebRTC parser'ına uygun formatlanması (fix)
+  - `f8d7b40` H.264 packetization-mode/profile-level-id açık deklarasyonu (fix)
+  - `70ea655` FFmpeg decoder stderr'i UI'a da yansıtma (diag)
+  - `8a002f1` decoder çıkışını yapılandırılan çözünürlüğe zorlama (fix)
+  - `ef9769f` WebRTC oturumları için keyframe isteklerini RTCP PLI üzerinden yönlendirme (fix)

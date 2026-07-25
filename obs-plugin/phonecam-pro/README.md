@@ -19,6 +19,22 @@ Restart OBS, add a source, and select `PhoneCam Pro`. Keep the default ports
 receiver must be running because v0.1 deliberately keeps pairing credentials and
 TLS termination outside the OBS process.
 
+## Build and install on Windows x64
+
+The repository cross-build script pins and verifies the official OBS Studio
+32.1.2 sources and portable Windows runtime:
+
+```bash
+sudo apt install gcc-mingw-w64-x86-64-posix mingw-w64-tools unzip zip
+packaging/obs-plugin/build-windows-cross.sh
+```
+
+Extract the generated Windows ZIP completely, close OBS, and run
+`Install-PhoneCam-OBS.cmd`. It installs the module under
+`C:\ProgramData\obs-studio\plugins\phonecam-pro`. The package is an unsigned
+development build. Its PE imports/exports and `LoadLibrary` behavior are tested;
+a real Windows OBS render/audio session remains a physical release gate.
+
 ## License boundary
 
 This OBS module is intended for distribution under `GPL-2.0-or-later` because it

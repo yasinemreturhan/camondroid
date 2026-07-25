@@ -360,17 +360,25 @@ TLS/TCP transport'u USB ağı üzerinden taşır; WebRTC geçiş planı
 Önerilen v0.6 yolu native eklentidir:
 
 1. PhoneCam Windows/Linux önizlemesinde görüntünün geldiğini doğrulayın.
-2. Linux'ta eklenti paketini kurun:
+2. Windows x64'te OBS 32.1.2 paketinin ZIP'ini tamamen çıkarın, OBS'yi kapatın ve
+   `Install-PhoneCam-OBS.cmd` dosyasını çalıştırın. Eklenti şu konuma kurulur:
+
+   ```text
+   C:\ProgramData\obs-studio\plugins\phonecam-pro
+   ```
+
+3. Linux'ta eklenti paketini kurun:
 
    ```bash
    sudo tar -xzf artifacts/obs-plugin-linux/PhoneCam-Pro-OBS-Plugin-Linux-x64-v0.1.0.tar.gz -C /
    ```
 
-3. OBS'yi yeniden başlatıp `Kaynaklar > + > PhoneCam Pro` seçin.
-4. Video `5600`, ses `5602` varsayılanlarını kullanın.
+4. OBS'yi yeniden başlatıp `Kaynaklar > + > PhoneCam Pro` seçin.
+5. Video `5600`, ses `5602` varsayılanlarını kullanın.
 
 Eklenti pairing/TLS işlemini kendi içinde tekrarlamaz; güvenli companion alıcısı
-açık olmalıdır. Eklenti yoksa aşağıdaki Media Source fallback'i kullanılabilir:
+açık olmalıdır. Windows paketi imzasız geliştirme build'idir ve OBS 32.1.2 x64
+için hazırlanmıştır. Eklenti yoksa aşağıdaki Media Source fallback'i kullanılabilir:
 
 1. Önce PhoneCam önizlemesinde görüntünün geldiğini doğrulayın.
 2. OBS Studio'yu açın.

@@ -13,10 +13,20 @@ Linux paketini sistem genelinde kurma:
 sudo tar -xzf PhoneCam-Pro-OBS-Plugin-Linux-x64-v0.1.0.tar.gz -C /
 ```
 
-Windows ZIP'i OBS kurulum dizinine çıkarılmak üzere aynı `obs-plugins/64bit` ve
-`data/obs-plugins` dizin düzenini taşır. Windows binary'si Windows üzerinde OBS
-SDK ile ayrıca build edilmelidir; bu depodaki Linux doğrulaması Windows runtime
-testi sayılmaz.
+Windows x64 geliştirme paketi OBS Studio 32.1.2 başlıkları ve portable
+runtime'ındaki `obs.dll` ile derlenir. ZIP içindeki `Install-PhoneCam-OBS.cmd`,
+eklenti klasörünü OBS'nin resmî sistem-geneli arama konumuna kurar:
+
+```text
+C:\ProgramData\obs-studio\plugins\phonecam-pro\
+  bin\64bit\phonecam-pro.dll
+  data\locale\...
+```
+
+Kurulumdan önce OBS tamamen kapatılmalıdır. Paket imzasız bir geliştirme build'i
+olduğu için yalnız private proje çıktısı kullanılmalı ve SHA-256 doğrulanmalıdır.
+Windows `LoadLibrary` smoke testi resmî OBS portable runtime'ıyla çalışır; gerçek
+OBS render/ses testi yine fiziksel Windows kabul kapısıdır.
 
 Kullanım:
 
@@ -39,6 +49,17 @@ Kaynak koddan Linux build ve test:
 ```bash
 packaging/obs-plugin/build-linux.sh
 ```
+
+Linux üzerinde Windows x64 paketini tekrarlanabilir biçimde üretme:
+
+```bash
+sudo apt install gcc-mingw-w64-x86-64-posix mingw-w64-tools unzip zip
+packaging/obs-plugin/build-windows-cross.sh
+```
+
+Betik resmî OBS 32.1.2 source ve portable paketlerini SHA-256 ile doğrular; PE
+import/export kontrollerini yapar. Wine64 varsa `obs.dll` ve `phonecam-pro.dll`
+için ek `LoadLibrary` smoke testi de çalışır.
 
 Eklenti libobs ile linklendiği için eklenti modülü `GPL-2.0-or-later` olarak
 tasarlanmıştır. Ana uygulamanın dağıtım lisansı ayrıca seçilecektir.

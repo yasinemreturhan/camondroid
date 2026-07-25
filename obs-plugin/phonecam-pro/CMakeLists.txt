@@ -19,13 +19,14 @@ target_compile_options(phonecam-pro PRIVATE
 target_link_libraries(phonecam-pro PRIVATE OBS::libobs)
 set_target_properties(phonecam-pro PROPERTIES PREFIX "")
 
-install(TARGETS phonecam-pro
-  LIBRARY DESTINATION lib/obs-plugins
-  RUNTIME DESTINATION obs-plugins/64bit
-)
 if(WIN32)
-  install(DIRECTORY data/ DESTINATION data/obs-plugins/phonecam-pro)
+  install(TARGETS phonecam-pro
+    LIBRARY DESTINATION phonecam-pro/bin/64bit
+    RUNTIME DESTINATION phonecam-pro/bin/64bit
+  )
+  install(DIRECTORY data/ DESTINATION phonecam-pro/data)
 else()
+  install(TARGETS phonecam-pro LIBRARY DESTINATION lib/obs-plugins)
   install(DIRECTORY data/ DESTINATION share/obs/obs-plugins/phonecam-pro)
 endif()
 

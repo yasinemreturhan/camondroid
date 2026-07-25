@@ -53,18 +53,58 @@ Kaynaklar: [WebRTC native platform/build kapsamı](https://webrtc.googlesource.c
 [Android MediaCodec hardware encoder](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/android/src/java/org/webrtc/HardwareVideoEncoder.java),
 [native API değişim sınırı](https://webrtc.googlesource.com/src.git/+/75f18fca8eef7c27073923c46ff73be5ba0e0491/native-api.md).
 
+**T2 spike sapması (Windows):** Android tarafı yukarıdaki plana uygun — Google'ın
+native WebRTC'sinin prebuilt paketi (`io.github.webrtc-sdk:android`) kullanılıyor.
+Windows tarafında ise .NET için resmi native wrapper (Microsoft.MixedReality.WebRTC)
+2021'de terk edildi ve güncel değil; spike için bunun yerine aktif bakımlı, saf .NET
+WebRTC yığını **SIPSorcery** kullanıldı. Aynı standardı (RTP/RTCP, DTLS-SRTP, ICE,
+NACK/PLI) konuşuyor ve bu commit'te gerçek loopback testleriyle doğrulandı, ama T3
+üretim geçişine geçmeden önce native/pinned build ile SIPSorcery arasında bilinçli
+bir karar verilmesi gerekiyor (native = Android ile aynı kod tabanı ve donanım
+encoder erişimi; SIPSorcery = küçük bağımlılık, kolay bakım, ama Windows'ta ayrı bir
+WebRTC implementasyonu).
+
 ## Aşamalı geçiş
 
-1. **T0 — çalışan USB/IP:** USB tethering adaptörünü seç, mevcut PCP1/TLS/TCP'yi
-   kablo üzerinden çalıştır ve Wi-Fi/USB ölçüm tabanı oluştur.
-2. **T1 — adapter sınırı:** `ISignalingTransport`, `IMediaTransport`, capture
-   timestamp ve per-session metrics sözleşmelerini çıkar.
-3. **T2 — tek telefon WebRTC spike:** 720p30 H.264 + Opus, PLI/NACK, transport-cc,
-   Wi-Fi packet-loss ve USB latency karşılaştırması.
+1. **T0 — çalışan USB/IP (tamamlandı):** USB tethering adaptörünü seç, mevcut
+   PCP1/TLS/TCP'yi kablo üzerinden çalıştır ve Wi-Fi/USB ölçüm tabanı oluştur.
+2. **T1 — adapter sınırı (tamamlandı):** `ISignalingTransport`, `IMediaTransport`,
+   capture timestamp ve per-session metrics sözleşmeleri Android
+   (`core/network/.../transport/`) ve Windows (`PhoneCam.Network/Transport.cs`,
+   `SessionMetrics.cs`) tarafında çıkarıldı. `Pcp1Transport` (Android) ve
+   `PhoneCamServer` (Windows) bu arayüzleri PCP1/TLS/TCP üzerinde değiştirmeden
+   uyguluyor; sıra numaralandırma artık transport'a ait, çağıranlara değil.
+   Sıradaki adım T2 WebRTC spike'ıdır.
+3. **T2 — tek telefon WebRTC spike (devam ediyor):**
+   - SDP offer/answer ve ICE candidate mesajları PCP1 sinyalleşme kanalına eklendi
+     (`SDP_OFFER`/`SDP_ANSWER`/`ICE_CANDIDATE` frame tipleri, `WebRtcSignalingCodec`
+     her iki platformda), gerçek uçtan uca testlerle doğrulandı.
+   - Windows: `PhoneCam.Network/WebRtcMediaTransport.cs` gerçek bir
+     `RTCPeerConnection` ile çalışıyor — **native Google WebRTC yerine SIPSorcery**
+     kullanıyor, çünkü .NET için resmi wrapper (Microsoft.MixedReality.WebRTC) 2021'de
+     terk edildi. RTP/ICE/DTLS-SRTP tam gerçek, loopback testlerle doğrulandı (47 test,
+     20 KB keyframe FU-A parçalanma/birleştirme dahil). Video-only; ses için Android
+     tarafında henüz Opus encoder yok.
+   - Android: `core/network/.../transport/WebRtcMediaTransport.kt` gerçek
+     `io.github.webrtc-sdk:android` (Google'ın native WebRTC'sinin prebuilt paketi)
+     API'sine karşı derleniyor ama **cihazda doğrulanmadı** — `PeerConnectionFactory`
+     JNI üzerinden native `.so` yüklüyor, bu da düz JVM testinde çalışmıyor; gerçek
+     telefon/emulator gerekiyor.
+   - Eksik: 1080p karşılaştırması yok, transport-cc/gerçek Wi-Fi-USB gecikme ölçümü
+     yapılmadı (gerçek donanım gerektiriyor), ses/Opus yok, Android capture WebRTC'nin
+     kendi Camera2Capturer + donanım encoder'ını kullanıyor (mevcut
+     `H264SurfaceEncoder` değil).
 4. **T3 — üretim geçişi:** 1080p30/60, ICE restart, codec recovery, thermal bitrate
    cap ve PCP1 media fallback.
-5. **T4 — çoklu cihaz:** her telefon için bağımsız PeerConnection/actor; ortak
-   `MediaHub` üzerinden OBS ve virtual-camera consumer'ları.
+5. **T4 — çoklu cihaz (transport katmanı tamamlandı):** `PhoneCamServer` artık tek
+   bağlantı kilidi tutmuyor; her doğrulanmış telefon kendi `ConnectedPhoneSession`'ını
+   alıyor (`ISignalingTransport`+`IMediaTransport`, `PhoneCam.Network/ConnectedPhoneSession.cs`),
+   birden fazla telefon aynı anda kimlik doğrulayıp yayın yapabiliyor — gerçek iki-telefon
+   testiyle doğrulandı (`TwoPhonesCanAuthenticateAndStreamConcurrently`). Windows/Linux
+   UI'ları bağlı telefonları listeliyor, birini "aktif" seçip önizleme/OBS/kontrolleri ona
+   yönlendiriyor. Henüz yapılmayan: aynı anda TÜM telefonları OBS'e/virtual camera'ya
+   birden dağıtan `MediaHub` — bu hâlâ tek seferde bir telefon "aktif" olacak şekilde
+   çalışıyor, docs'un öngördüğü tam çoklu-çıkış henüz yok.
 
 Kabul kapıları 720p30 ve 1080p30 için uçtan uca p50/p95 gecikme, reconnect süresi,
 freeze süresi, A/V offset, CPU/GPU, dropped frame ve 60 dakikalık termal trenddir.

@@ -17,7 +17,11 @@ public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly DispatcherTimer _previewStatsTimer;
+    private readonly List<ConnectedPhoneSession> _sessions = new();
+    private readonly Dictionary<ConnectedPhoneSession, WebRtcMediaTransport> _webRtcTransports = new();
     private PhoneCamServer? _server;
+    private ConnectedPhoneSession? _activeSession;
+    private bool _refreshingSessions;
     private FfmpegVideoPipeline? _videoPipeline;
     private FfmpegAudioPipeline? _audioPipeline;
     private WriteableBitmap? _previewBitmap;
@@ -54,46 +58,12 @@ public partial class MainWindow : Window
         {
             var identity = new DesktopIdentityStore().LoadOrCreate();
             _server = new PhoneCamServer(identity, new DpapiPairedDeviceStore(), new PairingOfferManager());
-            _server.PairingCompleted += paired => OnUi(() =>
+            _server.PairingCompleted += _ => OnUi(() =>
             {
-                PhoneText.Text = $"{paired.PhoneName}\nEşleştirildi";
                 StatusText.Text = "Telefon eşleştirildi; Android'den yayını başlatın.";
             });
-            _server.PhoneConnected += phone => OnUi(() =>
-            {
-                ConnectionText.Text = "Bağlı";
-                PhoneText.Text = $"{phone.PhoneName}\n{phone.RemoteAddress}";
-                PreviewStatusText.Text = "Video bekleniyor";
-                StatusText.Text = "Güvenli telefon bağlantısı kuruldu.";
-            });
-            _server.PhoneDisconnected += () => OnUi(() =>
-            {
-                ConnectionText.Text = "Bağlantı kesildi";
-                WaitingPanel.Visibility = Visibility.Visible;
-                PreviewStatusText.Text = "Telefon yeniden bağlanıyor";
-                StatusText.Text = "Bağlantı kesildi; Android otomatik yeniden bağlanacak.";
-            });
-            _server.VideoConfigured += config => OnUiAsync(() => ConfigureVideoAsync(config));
-            _server.VideoNalReceived += frame => _videoPipeline?.TryWrite(
-                frame.Payload,
-                (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
-            _server.AudioConfigured += config => OnUiAsync(() => ConfigureAudioAsync(config));
-            _server.AudioPcmReceived += frame => _audioPipeline?.TryWrite(frame.Payload);
-            _server.TelemetryReceived += telemetry => OnUi(() => ShowTelemetry(telemetry));
-            _server.RemoteError += error => OnUi(() =>
-            {
-                if (error.Code == "TORCH_UNAVAILABLE")
-                {
-                    _torchEnabled = false;
-                    TorchButton.Content = "Flaşı aç";
-                }
-                if (error.Code is "MICROPHONE_CAPTURE_FAILED" or "MICROPHONE_PERMISSION_REQUIRED")
-                {
-                    _microphoneEnabled = false;
-                    MicrophoneButton.Content = "Mikrofonu aç";
-                }
-                StatusText.Text = error.Message;
-            });
+            _server.SessionStarted += session => OnUi(() => HandleSessionStarted(session));
+            _server.SessionEnded += session => OnUi(() => HandleSessionEnded(session));
             _server.ServerError += exception => OnUi(() => StatusText.Text = $"Alıcı hatası: {FriendlyError(exception)}");
             await _server.StartAsync(45820, _lifetime.Token);
             ShowNewPairingOffer();
@@ -102,6 +72,135 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             StatusText.Text = $"Başlatılamadı: {FriendlyError(exception)}";
+        }
+    }
+
+    /// <summary>
+    /// Multiple phones can be paired and connected at once (docs/transport-evolution.md phase
+    /// T4); exactly one is "active" and feeds the preview/OBS relay/controls at a time, chosen
+    /// via <see cref="ActiveSessionBox"/>. Each session gets its own event subscriptions here so
+    /// only the active one's frames reach the shared pipeline below.
+    /// </summary>
+    private void HandleSessionStarted(ConnectedPhoneSession session)
+    {
+        _sessions.Add(session);
+        session.VideoConfigured += config => { if (session == _activeSession) OnUiAsync(() => ConfigureVideoAsync(config)); };
+        session.VideoNalReceived += frame =>
+        {
+            if (session == _activeSession) _videoPipeline?.TryWrite(frame.Payload, (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+        };
+        session.AudioConfigured += config => { if (session == _activeSession) OnUiAsync(() => ConfigureAudioAsync(config)); };
+        session.AudioPcmReceived += frame => { if (session == _activeSession) _audioPipeline?.TryWrite(frame.Payload); };
+        session.TelemetryReceived += telemetry => { if (session == _activeSession) OnUi(() => ShowTelemetry(telemetry)); };
+        session.RemoteError += error => { if (session == _activeSession) OnUi(() => HandleRemoteError(error)); };
+        session.SdpOfferReceived += offer => OnUiAsync(() => HandleWebRtcOfferAsync(session, offer));
+        session.IceCandidateReceived += candidate =>
+        {
+            if (_webRtcTransports.TryGetValue(session, out var transport)) transport.AddRemoteIceCandidate(candidate);
+        };
+
+        RefreshSessionList();
+        if (_activeSession is null) SetActiveSession(session);
+        UpdatePhoneSummary();
+        StatusText.Text = "Güvenli telefon bağlantısı kuruldu.";
+    }
+
+    private void HandleSessionEnded(ConnectedPhoneSession session)
+    {
+        _sessions.Remove(session);
+        if (_webRtcTransports.Remove(session, out var transport)) _ = transport.DisposeAsync();
+        RefreshSessionList();
+        UpdatePhoneSummary();
+        if (session != _activeSession) return;
+        SetActiveSession(_sessions.FirstOrDefault());
+        StatusText.Text = _activeSession is null
+            ? "Bağlantı kesildi; Android otomatik yeniden bağlanacak."
+            : $"{session.PhoneName} bağlantısı kesildi; {_activeSession.PhoneName} gösteriliyor.";
+    }
+
+    private void UpdatePhoneSummary()
+    {
+        ConnectionText.Text = _sessions.Count switch
+        {
+            0 => "Telefon bekleniyor",
+            1 => "Bağlı",
+            _ => $"{_sessions.Count} telefon bağlı",
+        };
+        PhoneText.Text = _sessions.Count == 0
+            ? "Henüz bağlı cihaz yok"
+            : string.Join("\n", _sessions.Select(s => $"{s.PhoneName} · {s.RemoteAddress}"));
+    }
+
+    private void RefreshSessionList()
+    {
+        _refreshingSessions = true;
+        try
+        {
+            ActiveSessionBox.ItemsSource = null;
+            ActiveSessionBox.ItemsSource = _sessions;
+            ActiveSessionBox.SelectedItem = _activeSession is not null && _sessions.Contains(_activeSession) ? _activeSession : null;
+        }
+        finally
+        {
+            _refreshingSessions = false;
+        }
+    }
+
+    private void SetActiveSession(ConnectedPhoneSession? session)
+    {
+        _activeSession = session;
+        if (!_refreshingSessions) ActiveSessionBox.SelectedItem = session;
+        _lastVideoConfig = null;
+        WaitingPanel.Visibility = Visibility.Visible;
+        PreviewStatusText.Text = session is null ? "Telefon bekleniyor" : "Video bekleniyor";
+    }
+
+    private void ActiveSessionBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_refreshingSessions) return;
+        if (ActiveSessionBox.SelectedItem is ConnectedPhoneSession session && session != _activeSession) SetActiveSession(session);
+    }
+
+    private void HandleRemoteError(WireError error)
+    {
+        if (error.Code == "TORCH_UNAVAILABLE")
+        {
+            _torchEnabled = false;
+            TorchButton.Content = "Flaşı aç";
+        }
+        if (error.Code is "MICROPHONE_CAPTURE_FAILED" or "MICROPHONE_PERMISSION_REQUIRED")
+        {
+            _microphoneEnabled = false;
+            MicrophoneButton.Content = "Mikrofonu aç";
+        }
+        StatusText.Text = error.Message;
+    }
+
+    /// <summary>
+    /// Experimental WebRTC video path (T2 spike, see docs/transport-evolution.md). The phone
+    /// always offers; we answer and relay ICE over the existing pinned-TLS signaling channel.
+    /// Video frames arrive through the same VideoNalReceived-style callback as the PCP1 path,
+    /// so the decode/preview/OBS pipeline below is unchanged either way.
+    /// </summary>
+    private async Task HandleWebRtcOfferAsync(ConnectedPhoneSession session, SdpMessage offer)
+    {
+        if (_webRtcTransports.Remove(session, out var previous)) await previous.DisposeAsync();
+        var transport = new WebRtcMediaTransport();
+        _webRtcTransports[session] = transport;
+        transport.VideoNalReceived += frame =>
+        {
+            if (session == _activeSession) _videoPipeline?.TryWrite(frame.Payload, (frame.Flags & ProtocolFrameFlags.KeyFrame) != 0);
+        };
+        transport.LocalIceCandidateGathered += candidate => _ = session.SendIceCandidateAsync(candidate, _lifetime.Token);
+        try
+        {
+            var answerSdp = await transport.CreateAnswerAsync(offer.Sdp);
+            await session.SendSdpAnswerAsync(answerSdp, _lifetime.Token);
+            if (session == _activeSession) StatusText.Text = "WebRTC (deneysel) bağlantısı kuruluyor…";
+        }
+        catch (Exception exception)
+        {
+            StatusText.Text = $"{session.PhoneName}: WebRTC (deneysel) başarısız: {FriendlyError(exception)}";
         }
     }
 
@@ -284,8 +383,7 @@ public partial class MainWindow : Window
     private async void SwitchCamera_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "switch_camera"));
 
-    private async void RequestKeyframe_Click(object sender, RoutedEventArgs e) =>
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+    private async void RequestKeyframe_Click(object sender, RoutedEventArgs e) => await RequestKeyFrameAsync();
 
     private async void StopStream_Click(object sender, RoutedEventArgs e) =>
         await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "stop"));
@@ -337,23 +435,38 @@ public partial class MainWindow : Window
             return;
         }
         await ConfigureVideoAsync(_lastVideoConfig);
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+        await RequestKeyFrameAsync();
     }
 
     private async Task SendControlAsync(ControlMessage message)
     {
         try
         {
-            if (_server is null) throw new InvalidOperationException("Alıcı hazır değil.");
-            await _server.SendControlAsync(message, _lifetime.Token);
+            if (_activeSession is null) throw new InvalidOperationException("Aktif telefon yok.");
+            await _activeSession.SendControlAsync(message, _lifetime.Token);
         }
         catch (Exception exception) { StatusText.Text = FriendlyError(exception); }
+    }
+
+    /// <summary>
+    /// The PCP1 "request_keyframe" CONTROL message only reaches Android's H264SurfaceEncoder,
+    /// which isn't running when WebRTC is the active session's video path -- route to the WebRTC
+    /// transport's own RTCP PLI instead when one exists for the active session.
+    /// </summary>
+    private async Task RequestKeyFrameAsync()
+    {
+        if (_activeSession is not null && _webRtcTransports.TryGetValue(_activeSession, out var transport))
+        {
+            transport.RequestKeyFrame();
+            return;
+        }
+        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
     }
 
     private async Task RequestDecoderRecoveryAsync(string reason)
     {
         OnUi(() => StatusText.Text = reason);
-        await SendControlAsync(new ControlMessage(PhoneCamProtocol.Version, "request_keyframe"));
+        await RequestKeyFrameAsync();
     }
 
     private void OnUi(Action action) => Dispatcher.BeginInvoke(action);
@@ -380,6 +493,8 @@ public partial class MainWindow : Window
         Interlocked.Exchange(ref _latestDecodedFrame, null)?.Dispose();
         if (_videoPipeline is not null) await _videoPipeline.DisposeAsync();
         if (_audioPipeline is not null) await _audioPipeline.DisposeAsync();
+        foreach (var transport in _webRtcTransports.Values) await transport.DisposeAsync();
+        _webRtcTransports.Clear();
         if (_server is not null) await _server.DisposeAsync();
         _lifetime.Dispose();
         base.OnClosed(e);

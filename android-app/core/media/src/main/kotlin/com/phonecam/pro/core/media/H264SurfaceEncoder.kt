@@ -17,6 +17,8 @@ data class EncodedVideoFrame(
     val presentationTimeUs: Long,
     val keyFrame: Boolean,
     val codecConfig: Boolean,
+    /** Monotonic clock capture reference (System.nanoTime()), same domain as [PcmAudioFrame]. */
+    val captureTimestampNanos: Long = System.nanoTime(),
 )
 
 /** Hardware-first H.264 encoder with a Surface input and non-blocking output callback. */

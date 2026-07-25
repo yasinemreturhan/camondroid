@@ -10,20 +10,36 @@ public sealed record AudioPipelineMetrics(long ReceivedFrames, long QueueDrops, 
 public sealed class FfmpegAudioPipeline : IAsyncDisposable
 {
     public const string DefaultObsAudioSource = "udp://127.0.0.1:5602";
-    private readonly Channel<byte[]> _input;
+
+    /// <summary>
+    /// Video consistently arrives at OBS later than audio: the phone's H.264 encode, network
+    /// hop, and this app's ffmpeg decode all add latency that the audio path (PCM straight to
+    /// Opus) doesn't have. Video and audio are two independent UDP streams with no shared clock
+    /// (docs/protocol.md: "Bu geçici MVP yolu WebRTC zaman damgalı A/V senkronu ... sağlamaz"),
+    /// so this is a fixed empirical offset rather than real timestamp-based sync -- it delays
+    /// audio release by this much so OBS receives both streams closer together. Tune via the
+    /// constructor parameter if it doesn't match a given device's measured video latency.
+    /// </summary>
+    public static readonly TimeSpan DefaultAudioDelay = TimeSpan.FromMilliseconds(150);
+
+    private readonly Channel<QueuedFrame> _input;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Process _encoder;
     private readonly Task _feedTask;
     private readonly Task _errorTask;
+    private readonly TimeSpan _audioDelay;
     private long _receivedFrames;
     private long _queueDrops;
     private int _peakPercent;
     private string? _diagnostic;
 
-    public FfmpegAudioPipeline(AudioConfig config, string? ffmpegPath = null, string? output = null)
+    private readonly record struct QueuedFrame(byte[] Payload, long EnqueuedAtMs);
+
+    public FfmpegAudioPipeline(AudioConfig config, string? ffmpegPath = null, string? output = null, TimeSpan? audioDelay = null)
     {
         Validate(config);
-        _input = Channel.CreateBounded<byte[]>(
+        _audioDelay = audioDelay ?? DefaultAudioDelay;
+        _input = Channel.CreateBounded<QueuedFrame>(
             new BoundedChannelOptions(8)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
@@ -48,7 +64,7 @@ public sealed class FfmpegAudioPipeline : IAsyncDisposable
         if (_lifetime.IsCancellationRequested || pcm.IsEmpty) return false;
         Volatile.Write(ref _peakPercent, CalculatePeakPercent(pcm));
         Interlocked.Increment(ref _receivedFrames);
-        return _input.Writer.TryWrite(pcm.ToArray());
+        return _input.Writer.TryWrite(new QueuedFrame(pcm.ToArray(), Environment.TickCount64));
     }
 
     public static int CalculatePeakPercent(ReadOnlySpan<byte> pcm)
@@ -97,9 +113,16 @@ public sealed class FfmpegAudioPipeline : IAsyncDisposable
     {
         try
         {
+            var delayMs = (long)_audioDelay.TotalMilliseconds;
             await foreach (var frame in _input.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                await _encoder.StandardInput.BaseStream.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+                if (delayMs > 0)
+                {
+                    var releaseAtMs = frame.EnqueuedAtMs + delayMs;
+                    var remaining = releaseAtMs - Environment.TickCount64;
+                    if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(remaining), cancellationToken).ConfigureAwait(false);
+                }
+                await _encoder.StandardInput.BaseStream.WriteAsync(frame.Payload, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

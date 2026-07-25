@@ -76,6 +76,9 @@ public enum ProtocolFrameType : byte
     Pong = 31,
     Error = 40,
     End = 41,
+    SdpOffer = 50,
+    SdpAnswer = 51,
+    IceCandidate = 52,
 }
 
 public static class ProtocolFrameFlags

@@ -23,12 +23,8 @@ public sealed record ControlMessage(
     bool? TorchEnabled = null,
     bool? MicrophoneEnabled = null);
 public sealed record WireError(string Code, string Message, bool Retryable);
-
-public sealed record ConnectedPhone(
-    string PhoneId,
-    string PhoneName,
-    DateTimeOffset ConnectedAt,
-    string RemoteAddress);
+public sealed record SdpMessage(int Version, string Sdp);
+public sealed record IceCandidateMessage(int Version, string? SdpMid, int SdpMLineIndex, string Candidate);
 
 public sealed record PairingOffer(
     string Host,

@@ -148,6 +148,7 @@ fun CameraPrototypeRoute(viewModel: CameraPrototypeViewModel = viewModel()) {
                     microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
+            onWebRtcToggle = { viewModel.setUseWebRtc(!state.useWebRtc) },
             onOpenUsbSettings = {
                 runCatching {
                     context.startActivity(Intent(TETHER_SETTINGS_ACTION))
@@ -190,6 +191,7 @@ private fun CameraPrototypeScreen(
     onStopStreaming: () -> Unit,
     onMicrophoneToggle: () -> Unit,
     onOpenUsbSettings: () -> Unit,
+    onWebRtcToggle: () -> Unit,
 ) {
     Scaffold { contentPadding ->
         Column(
@@ -221,6 +223,7 @@ private fun CameraPrototypeScreen(
                 onStopStreaming = onStopStreaming,
                 onMicrophoneToggle = onMicrophoneToggle,
                 onOpenUsbSettings = onOpenUsbSettings,
+                onWebRtcToggle = onWebRtcToggle,
             )
 
             state.errorMessage?.let {
@@ -284,6 +287,7 @@ private fun PairingAndStreamingCard(
     onStopStreaming: () -> Unit,
     onMicrophoneToggle: () -> Unit,
     onOpenUsbSettings: () -> Unit,
+    onWebRtcToggle: () -> Unit,
 ) {
     val streamActive = state.streamingServiceState !is StreamingServiceState.Idle &&
         state.streamingServiceState !is StreamingServiceState.Error &&
@@ -302,6 +306,16 @@ private fun PairingAndStreamingCard(
             }
             OutlinedButton(onClick = onOpenUsbSettings, enabled = !streamActive) {
                 Text("USB tethering ayarını aç")
+            }
+            OutlinedButton(onClick = onWebRtcToggle, enabled = !streamActive) {
+                Text(if (state.useWebRtc) "Transport: WebRTC (deneysel)" else "Transport: PCP1/TCP (varsayılan)")
+            }
+            if (state.useWebRtc) {
+                Text(
+                    "Deneysel: video WebRTC üzerinden gidecek, ses hâlâ eski yoldan. " +
+                        "Sorun yaşarsan kapat, eski yol her zaman çalışır.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Text(
                 "Kablolu kullanım: USB kablosunu takın, USB tethering'i açın; bilgisayarda adaptörleri " +

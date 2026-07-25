@@ -8,6 +8,7 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -57,7 +58,7 @@ class PinnedTlsClient {
     }
 }
 
-class ProtocolConnection internal constructor(private val socket: SSLSocket) : Closeable {
+class ProtocolConnection internal constructor(private val socket: Socket) : Closeable {
     private val input = DataInputStream(socket.inputStream.buffered())
     private val output = DataOutputStream(socket.outputStream.buffered())
     private val writeMutex = Mutex()

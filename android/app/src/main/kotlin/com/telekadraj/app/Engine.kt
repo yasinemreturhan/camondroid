@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.media.MediaRecorder
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -66,12 +67,15 @@ class Engine(private val context: Context, private var pc: Computer, private val
     val egl: EglBase = EglBase.create()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = context.getSharedPreferences("telekadraj", Context.MODE_PRIVATE)
-    private val audioModule = JavaAudioDeviceModule.builder(context).setUseHardwareAcousticEchoCanceler(false).createAudioDeviceModule()
+    private val audioModule = JavaAudioDeviceModule.builder(context)
+        // The default source is tuned for phone calls and sounds thin; this one is meant for filming.
+        .setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
+        .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false).createAudioDeviceModule()
     private val factory: PeerConnectionFactory
     private val source by lazy { factory.createVideoSource(false) }
     val video: VideoTrack
     private var audio: AudioTrack? = null
-    private val camera: Telekadrajera
+    private val camera: PhoneCamera
     private var quality = prefs.getString("quality", null) ?: "1080p30"
     private var connection: PeerConnection? = null
     private var channel: DataChannel? = null
@@ -93,7 +97,7 @@ class Engine(private val context: Context, private var pc: Computer, private val
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
         video = factory.createVideoTrack("video", source)
-        camera = Telekadrajera(context, egl.eglBaseContext, source.capturerObserver) { scope.launch { cameraLost() } }
+        camera = PhoneCamera(context, egl.eglBaseContext, source.capturerObserver) { scope.launch { cameraLost() } }
         power.addThermalStatusListener(context.mainExecutor, thermalListener)
         val lens = camera.lenses.find { it.id == prefs.getString("lens", null) } ?: camera.lenses.firstOrNull()
         state.update { it.copy(lenses = camera.lenses) }
@@ -221,7 +225,7 @@ class Engine(private val context: Context, private var pc: Computer, private val
         val s = videoSender ?: return
         val p = s.parameters
         val e = p.encodings.firstOrNull() ?: return
-        val (size, fps) = Telekadrajera.parse(quality)
+        val (size, fps) = PhoneCamera.parse(quality)
         val hot = thermal >= PowerManager.THERMAL_STATUS_SEVERE
         e.maxBitrateBps = ((if (size.height >= 1080) 12_000_000 else 7_000_000) * (if (fps > 30) 1.5 else 1.0) * (if (hot) .5 else 1.0)).toInt()
         e.maxFramerate = when { thermal >= PowerManager.THERMAL_STATUS_CRITICAL -> 20; hot -> 30; else -> fps }

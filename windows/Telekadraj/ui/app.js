@@ -5,7 +5,7 @@ const send = m => host.postMessage(m);
 const cams = new Map();     // slot -> camera
 const memory = new Map();   // slot -> shared buffer
 let selected = 0, adding = false;
-let cable = null, cableIsDefault = false, cableState = '';   // virtual microphone for Meet, Zoom, Discord
+let micState = 'none';   // the microphone other apps see: none, busy, waiting, ready, failed
 
 host.addEventListener('sharedbufferreceived', e => {
   const { slot, slotBytes, slots } = e.additionalData;
@@ -16,7 +16,7 @@ host.addEventListener('message', ({ data: m }) => {
   if (m.t === 'free') memory.get(m.slot)?.free.push(m.i);
   else if (m.t === 'offer') accept(m).catch(e => { console.error(e); send({ t: 'answer', id: m.id, sdp: null }); drop(cams.get(m.slot), m.id); });
   else if (m.t === 'pairing') showPairing(m);
-  else if (m.t === 'cable') { cableState = m.state; findCable(); renderPanel(); }
+  else if (m.t === 'mic') { micState = m.state; renderPanel(); }
 });
 
 // ---- connection -------------------------------------------------------------------------------
@@ -25,7 +25,7 @@ async function accept(m) {
   const old = cams.get(m.slot);
   if (old) close(old);
   const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
-  const cam = { ...m, pc, state: old?.state ?? null, latency: old?.latency ?? 0, fps: 0, stream: new MediaStream(), speaker: new Audio(), copyMs: 2 };
+  const cam = { ...m, pc, state: old?.state ?? null, latency: old?.latency ?? 0, fps: 0, stream: new MediaStream(), copyMs: 2 };
   cam.tile = makeTile(cam);
   cams.set(m.slot, cam);
 
@@ -35,7 +35,7 @@ async function accept(m) {
     if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
     cam.stream.addTrack(track);
     if (track.kind === 'video') { cam.receiver = receiver; pumpVideo(cam, track); }
-    else { cam.speaker.srcObject = new MediaStream([track]); routeSound(cam); pumpAudio(cam, track); }
+    else pumpAudio(cam, track);
   };
   pc.ondatachannel = ({ channel }) => {
     cam.channel = channel;
@@ -52,7 +52,7 @@ async function accept(m) {
   await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
   await pc.setLocalDescription(await pc.createAnswer());
   await gathered(pc);
-  send({ t: 'answer', id: m.id, sdp: sharpStart(pc.localDescription.sdp) });
+  send({ t: 'answer', id: m.id, sdp: clearSound(sharpStart(pc.localDescription.sdp)) });
   if (!cams.has(selected)) selected = m.slot;
   adding = false;
   render();
@@ -77,11 +77,12 @@ function sharpStart(sdp) {
   }).join('');
 }
 
+// Opus defaults to call quality (about 32 kbit/s).
+const clearSound = sdp => sdp.replace(/^(a=fmtp:\d+ [^\r\n]*useinbandfec=1[^\r\n]*)/m, '$1;maxaveragebitrate=128000');
+
 function close(cam) {
   cam.closed = true;
   cam.pc.close();
-  cam.speaker.pause();
-  cam.speaker.srcObject = null;
   cam.tile.remove();
 }
 
@@ -145,25 +146,6 @@ async function pumpAudio(cam, track) {
   }
 }
 
-// Other apps can only pick a microphone that Windows knows, so the phone's sound is played into a virtual cable.
-async function routeSound(cam) {
-  const out = cam.speaker, wanted = () => !cam.closed && cam.state?.mic && cable && out.srcObject;
-  if (!wanted()) return out.pause();
-  try {
-    if (out.sinkId !== cable) await out.setSinkId(cable);
-    if (wanted()) await out.play(); else out.pause();
-  } catch (e) { if (e.name !== 'AbortError') console.warn('cable', e.message); }
-}
-
-async function findCable() {
-  const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'), isCable = /CABLE Input/i;
-  cable = outs.find(d => !['default', 'communications'].includes(d.deviceId) && isCable.test(d.label))?.deviceId ?? null;
-  cableIsDefault = outs.some(d => d.deviceId === 'default' && isCable.test(d.label));
-  for (const cam of cams.values()) routeSound(cam);
-  renderPanel();
-}
-navigator.mediaDevices.addEventListener('devicechange', findCable);
-
 setInterval(async () => {
   for (const cam of cams.values()) {
     let v, sound, rtt = 0;
@@ -204,11 +186,11 @@ function reportDelay(cam, s, rtt) {
 // ---- phone control ----------------------------------------------------------------------------
 
 const say = (cam, m) => cam.channel?.readyState === 'open' && cam.channel.send(JSON.stringify(m));
-const set = (cam, k, v) => { if (cam.state) { cam.state[k] = v; } if (k === 'mic') routeSound(cam); say(cam, { t: 'set', k, v }); };
+const set = (cam, k, v) => { if (cam.state) { cam.state[k] = v; } say(cam, { t: 'set', k, v }); };
 const tellView = cam => say(cam, { t: 'view', rotation: cam.rotation, mirror: cam.mirror });
 
 function onPhone(cam, m) {
-  if (m.t === 'state') { cam.state = m; routeSound(cam); if (cam.slot === selected) renderPanel(); }
+  if (m.t === 'state') { cam.state = m; if (cam.slot === selected) renderPanel(); }
   else if (m.t === 'rotate') turn(cam);
   else if (m.t === 'mirror') changeView(cam, { mirror: !cam.mirror });
   else if (m.t === 'bye') drop(cam);
@@ -314,15 +296,9 @@ function renderPanel() {
 
 // Shown while the phone microphone is on: which microphone to pick in a call, or how to get one.
 function soundHelp() {
-  const box = el('div', { className: 'note' }), say = text => box.append(el('p', { textContent: text }));
-  if (cable) {
-    say(T.micPick);
-    if (cableIsDefault) { box.classList.add('warn'); say(T.micDefault); box.append(el('button', { textContent: T.soundSettings, onclick: () => send({ t: 'sound' }) })); }
-  } else if (cableState === 'busy') say(T.micBusy);
-  else {
-    say(cableState === 'done' ? T.micRestart : cableState === 'failed' ? T.micFailed : T.micNone);
-    if (cableState !== 'done') box.append(el('button', { textContent: T.micInstall, onclick: () => $('cableDlg').showModal() }));
-  }
+  const text = { none: T.micNone, busy: T.micBusy, waiting: T.micWaiting, ready: T.micPick, failed: T.micFailed }[micState];
+  const box = el('div', { className: 'note' }, el('p', { textContent: text }));
+  if (micState === 'none' || micState === 'failed') box.append(el('button', { textContent: T.micInstall, onclick: () => $('micDlg').showModal() }));
   return box;
 }
 
@@ -338,11 +314,10 @@ function showPairing(m) {
 $('network').onchange = e => send({ t: 'pairing', ip: e.target.value });
 $('addBtn').onclick = () => { adding = true; send({ t: 'pairing', ip: $('network').value || null }); render(); };
 $('backBtn').onclick = () => { adding = false; render(); };
-$('cableDlg').onclose = () => { if ($('cableDlg').returnValue === 'go') send({ t: 'cable' }); $('cableDlg').returnValue = ''; };
+$('micDlg').onclose = () => { if ($('micDlg').returnValue === 'go') send({ t: 'installMic' }); $('micDlg').returnValue = ''; };
 $('obsBtn').onclick = () => $('obsDlg').showModal();
 // The address can change while waiting for a phone (Wi-Fi joined, USB tethering switched on).
 setInterval(() => { if (!$('pair').hidden && document.activeElement !== $('network')) send({ t: 'pairing', ip: $('network').value || null }); }, 3000);
 
 render();
-findCable();
 send({ t: 'ready' });

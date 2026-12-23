@@ -16,8 +16,8 @@ android {
         applicationId = "com.telekadraj.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 110
-        versionName = "1.1.0"
+        versionCode = 130
+        versionName = "1.3.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {

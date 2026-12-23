@@ -1,0 +1,33 @@
+name: Virtual microphone
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/Telekadraj/**', 'tests/usbmic/**', '.github/workflows/microphone.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Build
+        run: |
+          dotnet build tests/usbmic -c Release -o out
+          dotnet build windows/Telekadraj -c Release
+          cd tests; npm install --no-audit --no-fund
+      - name: Whole way from a phone to the microphone, driver installed from the app
+        run: |
+          Set-Service Audiosrv -StartupType Automatic; Start-Service AudioEndpointBuilder, Audiosrv
+          foreach ($k in 'HKLM\SOFTWARE', 'HKCU\Software') { foreach ($n in '', '\NonPackaged') { reg add "$k\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$n" /v Value /d Allow /f | Out-Null } }
+          node tests/mic.mjs (Resolve-Path out/usbmic.exe) --install
+      - name: The driver is signed by Microsoft
+        run: |
+          # Windows loads a driver outside test mode only when Microsoft has signed its catalog.
+          $files = Get-ChildItem C:\Windows\System32\DriverStore\FileRepository\usbip2* -Recurse -Include *.cat, *.sys | ForEach-Object { Get-AuthenticodeSignature $_ }
+          $files | ForEach-Object { "$($_.Status) $($_.SignerCertificate.Subject)" }
+          if (-not $files -or ($files | Where-Object { $_.Status -ne 'Valid' -or $_.SignerCertificate.Subject -notmatch 'Microsoft Windows Hardware Compatibility' })) { throw 'signature' }
+      - name: Thirty seconds without a cut
+        run: .\out\usbmic.exe

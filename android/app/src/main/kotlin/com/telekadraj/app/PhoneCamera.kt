@@ -30,7 +30,7 @@ data class Lens(val id: String, val label: String, val front: Boolean)
 
 /** Camera2 straight into the encoder's texture: no stabilisation or other processing that would queue frames. */
 @SuppressLint("MissingPermission")
-class Telekadrajera(
+class PhoneCamera(
     private val context: Context,
     egl: EglBase.Context,
     private val observer: CapturerObserver,

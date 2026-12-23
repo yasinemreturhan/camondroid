@@ -8,7 +8,7 @@ Android telefonunu veya iPhone'unu Windows bilgisayarında kamera olarak kullan.
 
 **[İndir: telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com)**
 
-> **Durum:** 1.2 deneme sürümüdür. Sahte kameralarla ve Android emülatöründe test edildi, gerçek telefonlarda henüz az denendi. Releases sayfasındaki 0.x paketleri eski uygulamaya (PhoneCam) aittir.
+> **Durum:** 1.3 deneme sürümüdür. Sahte kameralarla ve Android emülatöründe test edildi, gerçek telefonlarda henüz az denendi. Releases sayfasındaki 0.x paketleri eski uygulamaya (PhoneCam) aittir.
 
 ## Kurulum
 
@@ -22,7 +22,7 @@ Telefon bir kez eşleşir, sonra kendisi yeniden bağlanır. Aynı anda dört te
 
 **OBS:** Kaynaklar → + → **Telekadraj**. Birden fazla telefon varsa kaynağın özelliklerinden kamerayı seç.
 **Diğer uygulamalar:** kamera ayarından **Telekadraj 1** veya **Telekadraj 2** seç.
-**Meet, Zoom ve Discord'da telefonun sesi:** Telekadraj'da **Mikrofon**'u aç, **Sanal mikrofonu kur**'a bas ve bilgisayarı yeniden başlat. Sonra toplantıda mikrofon olarak **CABLE Output** seç. Bu adım [VB-CABLE](https://vb-audio.com/Cable/) sürücüsünü yapımcısının sitesinden indirir (bağış yazılımı).
+**Meet, Zoom ve Discord'da telefonun sesi:** Telekadraj'da **Mikrofon**'u aç ve bir kez **Mikrofonu Windows'a ekle**'ye bas. Sonra toplantıda mikrofon olarak **Telekadraj** seç. Bu adım Microsoft imzalı, açık kaynaklı [usbip-win2](https://github.com/vadimgrn/usbip-win2) sürücüsünü GitHub'dan indirip kurar. Kurulum sırasında USB aygıtların birkaç saniye kopar.
 
 ## En düşük gecikme için
 
@@ -33,14 +33,15 @@ Telefon bir kez eşleşir, sonra kendisi yeniden bağlanır. Aynı anda dört te
 ## Sınırlar
 
 - iPhone'da yayın sırasında Safari açık ve ekran açık kalmalı. Android'de ekran kapanabilir.
-- Telefon mikrofonu OBS dışındaki uygulamalarda VB-CABLE ile duyulur.
+- Telefon mikrofonunun OBS dışındaki uygulamalarda duyulması için bir kez usbip-win2 sürücüsü kurulur. Mikrofon yalnızca Telekadraj açıkken görünür.
 - Kurulum dosyası kod imzalı değil, SmartScreen uyarı gösterebilir.
 
 ## Nasıl çalışır
 
 ```text
 Telefon kamerası → donanım H.264 → WebRTC (UDP, DTLS-SRTP) → Telekadraj.exe → paylaşılan bellek → OBS eklentisi
-                                                                                             └→ sanal kamera
+                                                                                             ├→ sanal kamera
+                                                                                             └→ sanal USB mikrofonu (usbip-win2)
 ```
 
 | Klasör | İçerik |
@@ -68,6 +69,7 @@ cd tests; npm install
 node e2e.mjs         # bağlantı, gecikme, denetimler, dört telefon
 node sync.mjs        # OBS kaydında ses ile görüntünün farkı
 node apps.mjs        # OBS ve sanal kamera (yönetici terminali gerekir)
+node mic.mjs ..\out\usbmic.exe   # sanal mikrofon (usbip-win2 sürücüsü gerekir, GitHub Actions'ta da çalışır)
 node android.mjs     # bağlı emülatör veya telefon
 ```
 
@@ -82,8 +84,8 @@ Telekadraj turns up to four phones into cameras on a Windows PC. Video travels o
 - **Android:** native app that keeps streaming with the screen off.
 - **iPhone / iPad:** no app needed, scan the code and use Safari.
 - **OBS:** Sources → + → Telekadraj. Phone sound and PC microphones are aligned with the picture automatically.
-- **Zoom, Discord, Teams, browsers:** choose "Telekadraj 1" or "Telekadraj 2". To use the phone microphone there, turn on Microphone in Telekadraj, install [VB-CABLE](https://vb-audio.com/Cable/) (donationware) from the button below it, restart, and choose "CABLE Output".
+- **Zoom, Discord, Teams, browsers:** choose "Telekadraj 1" or "Telekadraj 2". To use the phone microphone there, turn on Microphone in Telekadraj, press "Add microphone to Windows" once and choose "Telekadraj" as the microphone. This installs [usbip-win2](https://github.com/vadimgrn/usbip-win2), an open source driver signed by Microsoft.
 
-The apps are in Turkish and English. Download 1.2 from [telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com). It has had little testing on physical phones so far. The 0.x releases contain the older app, PhoneCam.
+The apps are in Turkish and English. Download 1.3 from [telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com). It has had little testing on physical phones so far. The 0.x releases contain the older app, PhoneCam.
 
 Licensed under [MIT](LICENSE); the OBS plugin is [GPL-2.0-or-later](LICENSES/GPL-2.0.txt).

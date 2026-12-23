@@ -52,24 +52,7 @@ try {
   p = await probe(1, 2);
   check('microphone from PC', p.audioSamples > 80000 && p.audioPeak > .2, { samples: p.audioSamples, peak: p.audioPeak });
   await a.page.screenshot({ path: join(root, 'build/mic-none.png') });
-  if (await pc(() => !cable)) {
-    check('nothing plays on the speakers without a virtual cable', await pc(() => cams.get(1).speaker.paused));
-    // Stand-in for VB-CABLE: a real output of this PC under the cable's name, silenced.
-    const routed = await pc(async () => {
-      const real = await navigator.mediaDevices.enumerateDevices(), out = real.find(d => d.kind === 'audiooutput' && !['default', 'communications'].includes(d.deviceId));
-      if (!out) return null;
-      cams.get(1).speaker.volume = 0;
-      navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'audiooutput', deviceId: out.deviceId, label: 'CABLE Input (VB-Audio Virtual Cable)' }];
-      await findCable();
-      await new Promise(r => setTimeout(r, 1500));
-      const s = cams.get(1).speaker, on = { named: !!out.label, sink: s.sinkId === out.deviceId, playing: !s.paused && s.currentTime > .5 };
-      set(cams.get(1), 'mic', false); await new Promise(r => setTimeout(r, 300)); on.stops = s.paused;
-      set(cams.get(1), 'mic', true); await new Promise(r => setTimeout(r, 500)); on.resumes = !s.paused;
-      return on;
-    });
-    if (routed) check('phone sound plays into the virtual cable', Object.values(routed).every(Boolean), routed); else console.log('skip  no sound output on this PC');
-    await a.page.screenshot({ path: join(root, 'build/mic-cable.png') });
-  }
+  check('panel explains the microphone', await pc(() => !!document.querySelector('.note p')?.textContent), await pc(() => micState));
 
   await a.page.evaluate(() => set(cams.get(1), 'quality', '1080p60'));
   await sleep(3000);

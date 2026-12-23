@@ -28,6 +28,7 @@ public sealed class MainForm : Form
     readonly int _port;
     Store _store = null!;
     Server _server = null!;
+    UsbMic? _mic;
     static readonly uint ShowMessage = RegisterWindowMessage("Telekadraj.Show");
 
     public MainForm(string data, int port)
@@ -48,6 +49,7 @@ public sealed class MainForm : Form
         FormClosing += (_, _) =>
         {
             _stop.Cancel();
+            _mic?.Dispose();
             foreach (var c in _cameras) c?.Hub.Dispose();
         };
     }
@@ -82,10 +84,9 @@ public sealed class MainForm : Form
             {
                 if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) core.Reload();
             };
-            // Lets the page see the names of the sound devices, to find the virtual cable. It never records.
-            await core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, "https://telekadraj.app", CoreWebView2PermissionState.Allow);
             await _server.Start();
             _ = Net.AnswerDiscovery(_port, _store.Fingerprint, _stop.Token);
+            StartMic();
             core.Navigate("https://telekadraj.app/index.html");
         }
         catch (WebView2RuntimeNotFoundException)
@@ -162,7 +163,11 @@ public sealed class MainForm : Form
                 break;
             case "audio":
                 if (Cam() is { } a && Int("o") is >= 0 and var o && Int("n") is > 0 and var n && o + n * 4 <= AudioBytes)
-                    a.Hub.WriteAudio(new ReadOnlySpan<float>(a.Memory + (long)Slots * SlotBytes + o, n));
+                {
+                    var sound = new ReadOnlySpan<float>(a.Memory + (long)Slots * SlotBytes + o, n);
+                    a.Hub.WriteAudio(sound);
+                    _mic?.Write(Int("slot"), sound);
+                }
                 break;
             case "delay":
                 if (Cam() is { } d) d.Hub.SetDelay(Math.Clamp(Int("video"), 1, 1000), Math.Clamp(Int("lag"), -500, 500));
@@ -171,6 +176,7 @@ public sealed class MainForm : Form
                 for (var k = 1; k <= Cameras; k++)
                     if (_cameras[k] is { } old) { old.Session = null; old.Hub.Live = false; ShareBuffer(k); }
                 SendPairing(null);
+                TellMic();
                 break;
             case "pairing": SendPairing(Str("ip")); break;
             case "answer": _server.Answer(Str("id")!, Str("sdp")); break;
@@ -185,23 +191,41 @@ public sealed class MainForm : Form
                         p.Locked = m.TryGetProperty("locked", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
                     });
                 break;
-            case "cable": _ = InstallCable(); break;
-            case "sound": Open("ms-settings:sound"); break;
+            case "installMic": _ = InstallMic(); break;
             case "forget": _store.Forget(Str("phone")!); break;
         }
     }
 
-    async Task InstallCable()
+    // Plugs the virtual microphone in, so that Meet, Zoom or Discord can pick it at any time.
+    void StartMic()
     {
-        Post(new { t = "cable", state = "busy" });
-        string state;
-        try { state = await VirtualCable.Install() ? "done" : "cancelled"; }
+        if (_mic is not null || !UsbMic.DriverInstalled) return;
+        try
+        {
+            var mic = new UsbMic();
+            mic.Changed += () => { if (!_stop.IsCancellationRequested) BeginInvoke(() => TellMic()); };
+            mic.Start();
+            _mic = mic;
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception) { }
+    }
+
+    void TellMic(string? state = null) => Post(new { t = "mic", state = state ?? (_mic is null ? "none" : _mic.Connected ? "ready" : "waiting") });
+
+    async Task InstallMic()
+    {
+        TellMic("busy");
+        try
+        {
+            var installed = await MicDriver.Install();
+            StartMic();
+            TellMic(installed ? null : "none");
+        }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            state = "failed";
-            Open(VirtualCable.HomePage);
+            TellMic("failed");
+            Open(MicDriver.HomePage);
         }
-        Post(new { t = "cable", state });
     }
 
     static void Open(string address)

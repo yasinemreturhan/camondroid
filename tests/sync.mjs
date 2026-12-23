@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { root, sleep, startApp, startPhone, until } from './lib.mjs';
+import { root, sleep, startApp, startPhone, until, wifi } from './lib.mjs';
 
 const dir = join(root, 'build/obs'), cfg = join(dir, 'config/obs-studio');
 for (const d of ['bin', 'core', 'data', 'obs-plugins']) { const from = join(process.env.ProgramFiles, 'obs-studio', d); if (existsSync(from) && !existsSync(join(dir, d))) cpSync(from, join(dir, d), { recursive: true }); }
@@ -17,11 +17,11 @@ mkdirSync(join(cfg, 'basic/profiles/Test'), { recursive: true });
 writeFileSync(join(cfg, 'user.ini'), '[General]\nFirstRun=true\nInfoIncrement=99\nEnableAutoUpdates=false\n[Basic]\nProfile=Test\nProfileDir=Test\n');
 writeFileSync(join(cfg, 'basic/profiles/Test/basic.ini'), `[General]\nName=Test\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=${dir.replaceAll('\\', '/')}\nRecFormat2=mp4\nRecQuality=Small\nRecEncoder=x264\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=640\nOutputCY=360\nFPSType=0\nFPSCommon=60\n`);
 
-const app = await startApp(), a = await app.launch();
+const app = await startApp(), a = await app.launch(), net = await wifi();
 let obs, failed = false;
 const check = (what, ok, extra) => { console.log(ok ? 'ok  ' : 'FAIL', what, JSON.stringify(extra)); failed ||= !ok; };
 try {
-  const phone = await startPhone(a.url);
+  const phone = await startPhone(a.url, '1080p30', net.join);
   await phone.connected();
   await phone.page.evaluate(async () => {
     // One clock for both: the beep is scheduled, and the frame turns white when the audio clock reaches it.
@@ -40,6 +40,7 @@ try {
       v.requestFrame();
     }, 8);
     audio = out.stream.getAudioTracks()[0]; mic = true;
+    window.steady = () => { next = Infinity; g.gain.cancelScheduledValues(0); g.gain.setValueAtTime(.5, ctx.currentTime); };
     await sender('video').replaceTrack(v); await sender('audio').replaceTrack(audio); update();
   });
   obs = spawn(join(dir, 'bin/64bit/obs64.exe'), ['--portable', '--multi', '--minimize-to-tray', '--disable-shutdown-check', '--disable-updater'], { cwd: join(dir, 'bin/64bit') });
@@ -78,10 +79,35 @@ try {
   check('PC microphone is delayed automatically', offset > 0 && Math.abs(offset - numbers.video) < 40, { offset, ...numbers });
   const offsetOf = async inputName => (await call('GetInputAudioSyncOffset', { inputName })).inputAudioSyncOffset;
   check('an offset set by hand is left alone', await offsetOf('manual') === 120, await offsetOf('manual'));
+  // A steady tone over a stalling network: every cut or jump in the recording is something a listener hears.
+  for (const inputName of ['pcmic', 'manual']) await call('SetInputMute', { inputName, inputMuted: true });
+  await phone.page.evaluate(() => steady());
+  for (const stall of [0, 60]) {
+    net.stall = stall;
+    await sleep(3000);
+    await call('StartRecord'); await until('recording', async () => (await call('GetRecordStatus')).outputActive, 8000); await sleep(12000);
+    const file = (await call('StopRecord')).outputPath; await sleep(1000);
+    const cuts = await phone.page.evaluate(async b64 => {
+      const d = (await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer)).getChannelData(0), N = 480, out = [];
+      let last, lastAt = -99;
+      for (let b = 50; b < d.length / N - 50; b++) {
+        let x = 0, y = 0;
+        for (let i = 0; i < N; i++) { const p = 2 * Math.PI * i / 48; x += d[b * N + i] * Math.cos(p); y += d[b * N + i] * Math.sin(p); }
+        const amp = Math.hypot(x, y) / N * 2, ph = Math.atan2(y, x), jump = last === undefined ? 0 : Math.abs(Math.atan2(Math.sin(ph - last), Math.cos(ph - last)));
+        if ((amp < .25 || jump > .4) && b - lastAt > 5) { out.push(+(b / 100).toFixed(2)); lastAt = b; }
+        last = ph;
+      }
+      return { cuts: out, seconds: d.length / 48000 };
+    }, readFileSync(file).toString('base64'));
+    rmSync(file);
+    const lag = await a.page.evaluate(() => { const c = cams.get(1); return Math.round(c.soundLatency - c.latency); });
+    check(`steady tone in OBS, network stalls of ${stall} ms`, cuts.cuts.length <= 1, { ...cuts, lag, own: await offsetOf('cam') });
+  }
+  net.stall = 0;
   await call('RemoveInput', { inputName: 'cam' });
   await sleep(1500);
   check('removing the camera restores the microphone', await offsetOf('pcmic') === 0, await offsetOf('pcmic'));
   ws.close();
   await phone.close();
-} catch (e) { check(e.message, false); } finally { obs?.kill(); await a.quit(); app.cleanup(); }
+} catch (e) { check(e.message, false); } finally { obs?.kill(); await a.quit(); net.close(); app.cleanup(); }
 process.exit(failed ? 1 : 0);

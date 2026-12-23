@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'node:child_process';
+import dgram from 'node:dgram';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +33,7 @@ function fakeCamera() {
   navigator.mediaDevices.getUserMedia = async c => {
     if (c.audio) {
       const ctx = new AudioContext({ sampleRate: 48000 }), o = ctx.createOscillator(), d = ctx.createMediaStreamDestination();
-      o.connect(d); o.start(); await ctx.resume();
+      o.frequency.value = 1000; o.connect(d); o.start(); await ctx.resume();
       return d.stream;
     }
     const cv = document.createElement('canvas');
@@ -55,13 +56,14 @@ function fakeCamera() {
   };
 }
 
-export async function startPhone(url, quality = '1080p30') {
+export async function startPhone(url, quality = '1080p30', prepare = null) {
   const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
   const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'tr-TR' });
   await context.addInitScript(fakeCamera);
   await context.addInitScript(q => { localStorage.quality ??= q; }, quality);
   const page = await context.newPage();
   page.on('console', m => m.type() === 'warning' && console.log('  [phone]', m.text()));
+  await prepare?.(page);
   await page.goto(url);
   await page.click('#go');
   return { page, connected: ms => until('phone connected', () => page.evaluate(() => channel?.readyState === 'open'), ms), close: () => browser.close() };
@@ -69,3 +71,44 @@ export async function startPhone(url, quality = '1080p30') {
 
 export const probe = (camera = 1, seconds = 6) => new Promise(done =>
   execFile(join(root, 'build/native/tests/probe.exe'), [String(camera), String(seconds)], (e, out) => done(JSON.parse(out || '{}'))));
+
+// Forwards UDP in order. Every so often everything waits, then arrives at once.
+export async function wifi() {
+  const sockets = [], net = { stall: 0, every: 250 };
+  let blockedUntil = 0;
+  const timer = setInterval(() => { if (net.stall && Math.random() < 10 / net.every) blockedUntil = Math.max(blockedUntil, Date.now() + net.stall * (.5 + Math.random() / 2)); }, 10);
+  const queue = [];
+  const pump = setInterval(() => { while (queue.length && Date.now() >= blockedUntil) queue.shift()(); }, 1);
+  net.open = async (host, port) => {
+    const s = dgram.createSocket('udp4'); sockets.push(s);
+    let phone;
+    s.on('message', (m, from) => {
+      const toPc = !(from.address === host && from.port === port);
+      if (toPc) phone = from;
+      const to = toPc ? { address: host, port } : phone;
+      if (to) queue.push(() => s.send(m, to.port, to.address));
+    });
+    await new Promise(r => s.bind(0, '0.0.0.0', r));
+    return s.address().port;
+  };
+  net.join = async page => {
+    await page.exposeFunction('relay', net.open);
+    await page.addInitScript(() => {
+      const real = window.fetch;
+      window.fetch = async (u, o) => {
+        if (!String(u).includes('/api/connect')) return real(u, o);
+        const b = JSON.parse(o.body);
+        b.sdp = b.sdp.replace(/^a=candidate.*\r\n/gm, '');
+        const j = await (await real(u, { ...o, body: JSON.stringify(b) })).json();
+        const line = j.sdp?.match(/^a=candidate:\S+ 1 udp \S+ (\d+\.\d+\.\d+\.\d+) (\d+) typ host.*$/im);
+        if (line) {
+          const port = await window.relay(line[1], +line[2]);
+          j.sdp = j.sdp.replace(/^a=candidate.*\r\n/gm, '').replace(/^(a=ice-ufrag)/gm, `a=candidate:1 1 udp 2122260223 ${line[1]} ${port} typ host\r\n$1`);
+        }
+        return new Response(JSON.stringify(j));
+      };
+    });
+  };
+  net.close = () => { clearInterval(timer); clearInterval(pump); sockets.forEach(s => s.close()); };
+  return net;
+}

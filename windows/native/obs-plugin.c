@@ -14,6 +14,8 @@ struct telekadraj {
 	volatile bool stop;
 	volatile long camera;
 	volatile bool auto_sync;
+	int drifting; // checks in a row that found the phone's sound out of place
+	int64_t last_own; // offset the previous check asked for
 	uint8_t *pixels;
 };
 
@@ -63,8 +65,9 @@ static void send_audio(struct telekadraj *p, pc_reader_t *r, LONG64 *pos, uint64
 }
 
 // OBS ignores timestamps of unbuffered sources, so sound is aligned through its sync offset.
-// Small changes are left alone: every change is a tiny gap in the sound.
-#define SYNC_STEP_NS 25000000LL
+// Every change is a gap in the sound, so once aligned only a clear and lasting drift is corrected.
+#define SYNC_STEP_NS 45000000LL
+#define SYNC_CHECKS 5
 
 static struct telekadraj *volatile mic_owner;
 
@@ -103,7 +106,13 @@ static void sync_sound(struct telekadraj *p, pc_reader_t *r)
 	int64_t delay = r->h->video_delay;
 	if (delay <= 0) return;
 	int64_t own = -(int64_t)r->h->audio_lag * 1000000, now = obs_source_get_sync_offset(p->source);
-	if (llabs(own - now) >= SYNC_STEP_NS || (now == 0 && llabs(own) >= 5000000)) obs_source_set_sync_offset(p->source, own);
+	p->drifting = llabs(own - now) >= SYNC_STEP_NS ? p->drifting + 1 : 0;
+	bool steady = llabs(own - p->last_own) <= 15000000; // the first seconds of a connection measure badly
+	p->last_own = own;
+	if (steady && (p->drifting >= SYNC_CHECKS || (now == 0 && llabs(own) >= 5000000))) {
+		obs_source_set_sync_offset(p->source, own);
+		p->drifting = 0;
+	}
 	// A new picture waits half an OBS frame on average before it is drawn.
 	sync_mics(p, delay * 1000000 + (int64_t)obs_get_frame_interval_ns() / 2);
 }

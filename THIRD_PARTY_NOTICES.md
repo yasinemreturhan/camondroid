@@ -18,3 +18,7 @@ Telekadraj's own code is under the [MIT License](LICENSE), except the OBS plugin
 | [Playwright](https://playwright.dev) | Tests | Apache-2.0 |
 
 H.264 may be covered by patents in some countries. Telekadraj ships no H.264 encoder or decoder of its own beyond what these components contain; it asks the phone and Windows for theirs.
+
+## Downloaded on request, not included
+
+- [usbip-win2](https://github.com/vadimgrn/usbip-win2) 0.9.8.1, BSD-2-Clause, (c) Vadym Hrynchyshyn. Telekadraj downloads its setup from GitHub when the user adds the microphone to Windows.

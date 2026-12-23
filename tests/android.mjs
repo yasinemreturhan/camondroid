@@ -42,7 +42,7 @@ try {
   check('microphone audio', (await probe(1, 2)).audioSamples > 70000);
   adb('shell', 'input keyevent 223');
   await sleep(3000);
-  check('keeps streaming with screen off', (await probe(1, 3)).frames > (release ? 8 : 20));
+  check('keeps streaming with screen off', (await probe(1, 3)).frames > 20);
   adb('shell', 'input keyevent 224; wm dismiss-keyguard');
   await a.quit();
   a = await app.launch();

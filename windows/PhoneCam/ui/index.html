@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data: 'self'; style-src 'self' 'unsafe-inline'">
+<title>PhoneCam</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<body>
+<header>
+  <b>PhoneCam</b>
+  <nav>
+    <button id="obsBtn" data-i="obs"></button>
+    <button id="addBtn" class="primary" data-i="add"></button>
+  </nav>
+</header>
+
+<main id="pair">
+  <div class="qr"><img id="qr" alt="QR"><p id="noNet" data-i="noNet" hidden></p></div>
+  <section>
+    <h1 data-i="pairTitle"></h1>
+    <ol>
+      <li data-i="step1"></li>
+      <li data-i="step2"></li>
+      <li data-i="step3"></li>
+    </ol>
+    <details>
+      <summary data-i="trouble"></summary>
+      <p data-i="troubleText"></p>
+      <label><span data-i="network"></span><select id="network"></select></label>
+    </details>
+    <button id="backBtn" data-i="back" hidden></button>
+  </section>
+</main>
+
+<main id="live" hidden>
+  <div class="stage">
+    <div id="view"></div>
+    <div id="strip"></div>
+  </div>
+  <aside id="panel"></aside>
+</main>
+
+<dialog id="obsDlg">
+  <h2 data-i="obsTitle"></h2>
+  <ol>
+    <li data-i="obs1"></li>
+    <li data-i="obs2"></li>
+    <li data-i="obs3"></li>
+  </ol>
+  <h3 data-i="syncTitle"></h3>
+  <p data-i="sync"></p>
+  <h3 data-i="otherTitle"></h3>
+  <p data-i="otherText"></p>
+  <form method="dialog"><button class="primary" data-i="ok"></button></form>
+</dialog>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

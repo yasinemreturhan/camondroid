@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=PhoneCam Pro
-Comment=Android phone webcam receiver
-Exec=/opt/phonecam-pro/PhoneCam.Pro.Linux
-Icon=camera-web
-Terminal=false
-Categories=AudioVideo;Video;
-StartupNotify=true

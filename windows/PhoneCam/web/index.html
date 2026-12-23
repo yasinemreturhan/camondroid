@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101114">
+<title>PhoneCam</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="phone.css">
+<body>
+<video id="video" autoplay muted playsinline></video>
+<div id="status" role="status"></div>
+<div id="controls" hidden>
+  <input id="zoom" type="range" step="any" hidden>
+  <div id="lenses"></div>
+  <div class="row">
+    <button id="torch" hidden></button>
+    <button id="mic"></button>
+    <button id="rotate"></button>
+    <button id="mirror"></button>
+    <button id="stop"></button>
+  </div>
+</div>
+<div id="start">
+  <h1>PhoneCam</h1>
+  <p id="intro"></p>
+  <button id="go" class="primary"></button>
+</div>
+<script src="phone.js"></script>
+</body>
+</html>

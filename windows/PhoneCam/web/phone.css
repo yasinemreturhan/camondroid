@@ -1,0 +1,14 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+[hidden] { display: none !important }
+html, body { height: 100%; margin: 0; background: #101114; color: #f1f2f4; font: 16px/1.5 -apple-system, system-ui, sans-serif; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none }
+video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000 }
+video.front { transform: scaleX(-1) }
+#status { position: fixed; top: calc(env(safe-area-inset-top) + 12px); left: 50%; transform: translateX(-50%); background: #000b; border-radius: 20px; padding: 6px 14px; font-size: 14px; white-space: nowrap } #status:empty { display: none }
+#controls { position: fixed; left: 0; right: 0; bottom: 0; padding: 24px 14px calc(env(safe-area-inset-bottom) + 16px); background: linear-gradient(transparent, #000c); display: grid; gap: 12px; justify-items: center }
+.row, #lenses { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
+button { font: inherit; font-size: 15px; min-height: 44px; color: #fff; background: #2b2e36dd; border: 0; border-radius: 22px; padding: 0 16px }
+button.on, .primary { background: #ff7d4d; color: #1d0d06; font-weight: 600 }
+#stop { background: #b3372c }
+#zoom { width: min(420px, 90%); accent-color: #ff7d4d }
+#start { position: fixed; inset: 0; background: #101114; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px }
+#start h1 { margin: 0 } #start p { max-width: 340px; color: #b3b7c0 } #go { font-size: 18px; min-height: 56px; border-radius: 28px; padding: 0 34px }

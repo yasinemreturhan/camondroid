@@ -8,7 +8,7 @@ Android telefonunu veya iPhone'unu Windows bilgisayarında kamera olarak kullan.
 
 **[İndir: telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com)**
 
-> **Durum:** 1.1 deneme sürümüdür. Sahte kameralarla ve Android emülatöründe test edildi, gerçek telefonlarda henüz denenmedi. Releases sayfasındaki 0.x paketleri eski uygulamaya (PhoneCam) aittir.
+> **Durum:** 1.2 deneme sürümüdür. Sahte kameralarla ve Android emülatöründe test edildi, gerçek telefonlarda henüz az denendi. Releases sayfasındaki 0.x paketleri eski uygulamaya (PhoneCam) aittir.
 
 ## Kurulum
 
@@ -22,6 +22,7 @@ Telefon bir kez eşleşir, sonra kendisi yeniden bağlanır. Aynı anda dört te
 
 **OBS:** Kaynaklar → + → **Telekadraj**. Birden fazla telefon varsa kaynağın özelliklerinden kamerayı seç.
 **Diğer uygulamalar:** kamera ayarından **Telekadraj 1** veya **Telekadraj 2** seç.
+**Meet, Zoom ve Discord'da telefonun sesi:** Telekadraj'da **Mikrofon**'u aç, **Sanal mikrofonu kur**'a bas ve bilgisayarı yeniden başlat. Sonra toplantıda mikrofon olarak **CABLE Output** seç. Bu adım [VB-CABLE](https://vb-audio.com/Cable/) sürücüsünü yapımcısının sitesinden indirir (bağış yazılımı).
 
 ## En düşük gecikme için
 
@@ -32,7 +33,7 @@ Telefon bir kez eşleşir, sonra kendisi yeniden bağlanır. Aynı anda dört te
 ## Sınırlar
 
 - iPhone'da yayın sırasında Safari açık ve ekran açık kalmalı. Android'de ekran kapanabilir.
-- Telefon mikrofonu yalnızca OBS kaynağında duyulur.
+- Telefon mikrofonu OBS dışındaki uygulamalarda VB-CABLE ile duyulur.
 - Kurulum dosyası kod imzalı değil, SmartScreen uyarı gösterebilir.
 
 ## Nasıl çalışır
@@ -81,8 +82,8 @@ Telekadraj turns up to four phones into cameras on a Windows PC. Video travels o
 - **Android:** native app that keeps streaming with the screen off.
 - **iPhone / iPad:** no app needed, scan the code and use Safari.
 - **OBS:** Sources → + → Telekadraj. Phone sound and PC microphones are aligned with the picture automatically.
-- **Zoom, Discord, Teams, browsers:** choose "Telekadraj 1" or "Telekadraj 2".
+- **Zoom, Discord, Teams, browsers:** choose "Telekadraj 1" or "Telekadraj 2". To use the phone microphone there, turn on Microphone in Telekadraj, install [VB-CABLE](https://vb-audio.com/Cable/) (donationware) from the button below it, restart, and choose "CABLE Output".
 
-The apps are in Turkish and English. Download 1.1 from [telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com). It has not been tested on physical phones yet. The 0.x releases contain the older app, PhoneCam.
+The apps are in Turkish and English. Download 1.2 from [telekadraj.yasinemreturhan.com](https://telekadraj.yasinemreturhan.com). It has had little testing on physical phones so far. The 0.x releases contain the older app, PhoneCam.
 
 Licensed under [MIT](LICENSE); the OBS plugin is [GPL-2.0-or-later](LICENSES/GPL-2.0.txt).

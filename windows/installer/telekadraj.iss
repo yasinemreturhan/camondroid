@@ -2,7 +2,7 @@
 [Setup]
 AppId={{7D1E6F0A-3B52-4C1D-8E64-2A9F5B7C0D31}
 AppName=Telekadraj
-AppVersion=1.1.0
+AppVersion=1.2.0
 AppPublisher=Telekadraj
 DefaultDirName={autopf}\Telekadraj
 DisableProgramGroupPage=yes

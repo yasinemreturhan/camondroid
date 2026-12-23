@@ -82,6 +82,8 @@ public sealed class MainForm : Form
             {
                 if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) core.Reload();
             };
+            // Lets the page see the names of the sound devices, to find the virtual cable. It never records.
+            await core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Microphone, "https://telekadraj.app", CoreWebView2PermissionState.Allow);
             await _server.Start();
             _ = Net.AnswerDiscovery(_port, _store.Fingerprint, _stop.Token);
             core.Navigate("https://telekadraj.app/index.html");
@@ -132,7 +134,7 @@ public sealed class MainForm : Form
         cam.PhoneId = phone.Id;
         cam.Session = id;
         if (phone.Camera != slot) _store.Update(() => phone.Camera = slot);
-        Post(new { t = "offer", id, slot, sdp, phone = phone.Id, name = phone.Name, rotation = phone.Rotation, mirror = phone.Mirror });
+        Post(new { t = "offer", id, slot, sdp, phone = phone.Id, name = phone.Name, rotation = phone.Rotation, mirror = phone.Mirror, locked = phone.Locked });
     }
 
     void ShareBuffer(int slot) => _web.CoreWebView2.PostSharedBufferToScript(_cameras[slot]!.Buffer,
@@ -177,10 +179,35 @@ public sealed class MainForm : Form
                 break;
             case "view":
                 if (_store.Find(Str("phone")!) is { } p)
-                    _store.Update(() => { p.Rotation = Int("rotation"); p.Mirror = m.GetProperty("mirror").GetBoolean(); });
+                    _store.Update(() =>
+                    {
+                        p.Rotation = Int("rotation"); p.Mirror = m.GetProperty("mirror").GetBoolean();
+                        p.Locked = m.TryGetProperty("locked", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : null;
+                    });
                 break;
+            case "cable": _ = InstallCable(); break;
+            case "sound": Open("ms-settings:sound"); break;
             case "forget": _store.Forget(Str("phone")!); break;
         }
+    }
+
+    async Task InstallCable()
+    {
+        Post(new { t = "cable", state = "busy" });
+        string state;
+        try { state = await VirtualCable.Install() ? "done" : "cancelled"; }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            state = "failed";
+            Open(VirtualCable.HomePage);
+        }
+        Post(new { t = "cable", state });
+    }
+
+    static void Open(string address)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 
     void SendPairing(string? ip)

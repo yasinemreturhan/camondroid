@@ -37,6 +37,8 @@ aside h2 { font-size: 17px; margin: 0; overflow-wrap: anywhere } aside small { c
 .group select { width: 100% }
 input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 }
 .warn { color: #ffc46b }
+.row + button { width: 100%; margin-top: 8px }
+.note { margin-top: 10px; font-size: 13px; color: var(--dim) } .note p { margin: 0 0 8px } .note button { width: 100% } .note.warn { color: #ffc46b }
 .quiet { margin-top: auto; background: none; border: 0; color: var(--dim) }
 dialog { max-width: 480px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; padding: 24px } dialog::backdrop { background: #000a }
 dialog h2 { margin: 0 0 8px; font-size: 20px } dialog h3 { font-size: 15px; margin: 16px 0 2px } dialog p { margin: 0; color: var(--dim) } dialog form { text-align: right; margin-top: 18px }

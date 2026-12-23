@@ -5,6 +5,7 @@ const send = m => host.postMessage(m);
 const cams = new Map();     // slot -> camera
 const memory = new Map();   // slot -> shared buffer
 let selected = 0, adding = false;
+let cable = null, cableIsDefault = false, cableState = '';   // virtual microphone for Meet, Zoom, Discord
 
 host.addEventListener('sharedbufferreceived', e => {
   const { slot, slotBytes, slots } = e.additionalData;
@@ -15,6 +16,7 @@ host.addEventListener('message', ({ data: m }) => {
   if (m.t === 'free') memory.get(m.slot)?.free.push(m.i);
   else if (m.t === 'offer') accept(m).catch(e => { console.error(e); send({ t: 'answer', id: m.id, sdp: null }); drop(cams.get(m.slot), m.id); });
   else if (m.t === 'pairing') showPairing(m);
+  else if (m.t === 'cable') { cableState = m.state; findCable(); renderPanel(); }
 });
 
 // ---- connection -------------------------------------------------------------------------------
@@ -23,7 +25,7 @@ async function accept(m) {
   const old = cams.get(m.slot);
   if (old) close(old);
   const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
-  const cam = { ...m, pc, state: old?.state ?? null, latency: old?.latency ?? 0, fps: 0, stream: new MediaStream(), copyMs: 2 };
+  const cam = { ...m, pc, state: old?.state ?? null, latency: old?.latency ?? 0, fps: 0, stream: new MediaStream(), speaker: new Audio(), copyMs: 2 };
   cam.tile = makeTile(cam);
   cams.set(m.slot, cam);
 
@@ -33,7 +35,7 @@ async function accept(m) {
     if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
     cam.stream.addTrack(track);
     if (track.kind === 'video') { cam.receiver = receiver; pumpVideo(cam, track); }
-    else pumpAudio(cam, track);
+    else { cam.speaker.srcObject = new MediaStream([track]); routeSound(cam); pumpAudio(cam, track); }
   };
   pc.ondatachannel = ({ channel }) => {
     cam.channel = channel;
@@ -78,6 +80,8 @@ function sharpStart(sdp) {
 function close(cam) {
   cam.closed = true;
   cam.pc.close();
+  cam.speaker.pause();
+  cam.speaker.srcObject = null;
   cam.tile.remove();
 }
 
@@ -111,8 +115,9 @@ async function pumpVideo(cam, track) {
           : [{ offset: 0, stride: w }, { offset: w * h, stride: w / 2 }, { offset: w * h * 5 / 4, stride: w / 2 }],
       });
       const c = frame.colorSpace;
-      cam.sent = frame.rotation || 0;
-      send({ t: 'frame', slot: cam.slot, i, f, w, h, r: (cam.sent + cam.rotation) % 360, m: cam.mirror, hd: c?.matrix === 'bt709', full: !!c?.fullRange && f !== 'RGBA' });
+      const sent = frame.rotation || 0;
+      if (cam.sent !== sent) { cam.sent = sent; fit(cam); }
+      send({ t: 'frame', slot: cam.slot, i, f, w, h, r: angle(cam), m: cam.mirror, hd: c?.matrix === 'bt709', full: !!c?.fullRange && f !== 'RGBA' });
       cam.copyMs += (performance.now() - began - cam.copyMs) * .05;
     } catch (e) {
       mem.free.push(i);
@@ -139,6 +144,25 @@ async function pumpAudio(cam, track) {
     a.close();
   }
 }
+
+// Other apps can only pick a microphone that Windows knows, so the phone's sound is played into a virtual cable.
+async function routeSound(cam) {
+  const out = cam.speaker, wanted = () => !cam.closed && cam.state?.mic && cable && out.srcObject;
+  if (!wanted()) return out.pause();
+  try {
+    if (out.sinkId !== cable) await out.setSinkId(cable);
+    if (wanted()) await out.play(); else out.pause();
+  } catch (e) { if (e.name !== 'AbortError') console.warn('cable', e.message); }
+}
+
+async function findCable() {
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'), isCable = /CABLE Input/i;
+  cable = outs.find(d => !['default', 'communications'].includes(d.deviceId) && isCable.test(d.label))?.deviceId ?? null;
+  cableIsDefault = outs.some(d => d.deviceId === 'default' && isCable.test(d.label));
+  for (const cam of cams.values()) routeSound(cam);
+  renderPanel();
+}
+navigator.mediaDevices.addEventListener('devicechange', findCable);
 
 setInterval(async () => {
   for (const cam of cams.values()) {
@@ -180,19 +204,23 @@ function reportDelay(cam, s, rtt) {
 // ---- phone control ----------------------------------------------------------------------------
 
 const say = (cam, m) => cam.channel?.readyState === 'open' && cam.channel.send(JSON.stringify(m));
-const set = (cam, k, v) => { if (cam.state) { cam.state[k] = v; } say(cam, { t: 'set', k, v }); };
+const set = (cam, k, v) => { if (cam.state) { cam.state[k] = v; } if (k === 'mic') routeSound(cam); say(cam, { t: 'set', k, v }); };
 const tellView = cam => say(cam, { t: 'view', rotation: cam.rotation, mirror: cam.mirror });
 
 function onPhone(cam, m) {
-  if (m.t === 'state') { cam.state = m; if (cam.slot === selected) renderPanel(); }
-  else if (m.t === 'rotate') changeView(cam, { rotation: (cam.rotation + 90) % 360 });
+  if (m.t === 'state') { cam.state = m; routeSound(cam); if (cam.slot === selected) renderPanel(); }
+  else if (m.t === 'rotate') turn(cam);
   else if (m.t === 'mirror') changeView(cam, { mirror: !cam.mirror });
   else if (m.t === 'bye') drop(cam);
 }
 
+// Phones report how they are held; a locked picture ignores that and keeps one angle.
+const angle = cam => cam.locked ?? ((cam.sent ?? 0) + cam.rotation) % 360;
+const turn = cam => changeView(cam, { rotation: (cam.rotation + 90) % 360, locked: cam.locked == null ? null : (cam.locked + 90) % 360 });
+
 function changeView(cam, change) {
   Object.assign(cam, change);
-  send({ t: 'view', phone: cam.phone, rotation: cam.rotation, mirror: cam.mirror });
+  send({ t: 'view', phone: cam.phone, rotation: cam.rotation, mirror: cam.mirror, locked: cam.locked ?? null });
   tellView(cam);
   fit(cam);
   renderPanel();
@@ -218,10 +246,10 @@ function makeTile(cam) {
 }
 
 function fit(cam) {
-  const { clientWidth: w, clientHeight: h } = cam.tile, side = cam.rotation % 180 !== 0, s = cam.tile.video.style;
+  const { clientWidth: w, clientHeight: h } = cam.tile, r = (angle(cam) - (cam.sent ?? 0) + 360) % 360, side = r % 180 !== 0, s = cam.tile.video.style;
   s.width = (side ? h : w) + 'px';
   s.height = (side ? w : h) + 'px';
-  s.transform = `translate(-50%,-50%) scaleX(${cam.mirror ? -1 : 1}) rotate(${cam.rotation}deg)`;
+  s.transform = `translate(-50%,-50%) scaleX(${cam.mirror ? -1 : 1}) rotate(${r}deg)`;
 }
 
 function render() {
@@ -268,12 +296,13 @@ function renderPanel() {
   if (s.zoom) panel.append(slider(cam, T.zoom, 'zoom', s.zoom, v => v.toFixed(1) + '×'));
   if (s.light) panel.append(slider(cam, T.light, 'light', s.light, v => (v > 0 ? '+' : '') + v.toFixed(1)));
   panel.append(group(T.picture, el('div', { className: 'row' },
-    el('button', { textContent: T.rotate, onclick: () => changeView(cam, { rotation: (cam.rotation + 90) % 360 }) }),
-    toggle(T.mirror, cam.mirror, () => changeView(cam, { mirror: !cam.mirror })))));
+    el('button', { textContent: T.rotate, onclick: () => turn(cam) }),
+    toggle(T.mirror, cam.mirror, () => changeView(cam, { mirror: !cam.mirror }))),
+    toggle(T.lock, cam.locked != null, () => changeView(cam, { locked: cam.locked == null ? angle(cam) : null }))));
   const row = el('div', { className: 'row' });
   if (s.torch != null) row.append(toggle(T.torch, s.torch, () => { set(cam, 'torch', !s.torch); renderPanel(); }));
   row.append(toggle(T.mic, s.mic, () => { set(cam, 'mic', !s.mic); renderPanel(); }));
-  panel.append(group(T.extras, row));
+  panel.append(group(T.extras, row, ...(s.mic ? [soundHelp()] : [])));
   if (s.qualities?.length > 1) panel.append(dropdown(T.quality, s.qualities.map(q => [q, q.replace('p', 'p · ') + ' fps']), s.quality, v => set(cam, 'quality', v)));
   panel.append(el('button', { className: 'quiet', textContent: T.forget, onclick: () => {
     if (!confirm(T.forgetAsk)) return;
@@ -281,6 +310,20 @@ function renderPanel() {
     send({ t: 'forget', phone: cam.phone });
     setTimeout(() => drop(cam), 200);
   } }));
+}
+
+// Shown while the phone microphone is on: which microphone to pick in a call, or how to get one.
+function soundHelp() {
+  const box = el('div', { className: 'note' }), say = text => box.append(el('p', { textContent: text }));
+  if (cable) {
+    say(T.micPick);
+    if (cableIsDefault) { box.classList.add('warn'); say(T.micDefault); box.append(el('button', { textContent: T.soundSettings, onclick: () => send({ t: 'sound' }) })); }
+  } else if (cableState === 'busy') say(T.micBusy);
+  else {
+    say(cableState === 'done' ? T.micRestart : cableState === 'failed' ? T.micFailed : T.micNone);
+    if (cableState !== 'done') box.append(el('button', { textContent: T.micInstall, onclick: () => $('cableDlg').showModal() }));
+  }
+  return box;
 }
 
 function showPairing(m) {
@@ -295,9 +338,11 @@ function showPairing(m) {
 $('network').onchange = e => send({ t: 'pairing', ip: e.target.value });
 $('addBtn').onclick = () => { adding = true; send({ t: 'pairing', ip: $('network').value || null }); render(); };
 $('backBtn').onclick = () => { adding = false; render(); };
+$('cableDlg').onclose = () => { if ($('cableDlg').returnValue === 'go') send({ t: 'cable' }); $('cableDlg').returnValue = ''; };
 $('obsBtn').onclick = () => $('obsDlg').showModal();
 // The address can change while waiting for a phone (Wi-Fi joined, USB tethering switched on).
 setInterval(() => { if (!$('pair').hidden && document.activeElement !== $('network')) send({ t: 'pairing', ip: $('network').value || null }); }, 3000);
 
 render();
+findCable();
 send({ t: 'ready' });

@@ -13,6 +13,8 @@ public sealed class Phone
     public int Camera { get; set; }
     public int Rotation { get; set; }
     public bool Mirror { get; set; }
+    /// <summary>Fixed angle while automatic rotation is off.</summary>
+    public int? Locked { get; set; }
 }
 
 /// <summary>Paired phones and the TLS identity, kept per Windows user.</summary>

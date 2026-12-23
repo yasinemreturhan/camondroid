@@ -10,8 +10,8 @@ rmSync(join(dir, 'config'), { recursive: true, force: true });
 mkdirSync(join(cfg, 'plugin_config/obs-websocket'), { recursive: true });
 writeFileSync(join(cfg, 'plugin_config/obs-websocket/config.json'), JSON.stringify({ first_load: false, server_enabled: true, server_port: 45999, auth_required: false, alerts_enabled: false }));
 for (const f of ['global.ini', 'user.ini']) writeFileSync(join(cfg, f), '[General]\nFirstRun=true\nInfoIncrement=99\nEnableAutoUpdates=false\n');
-cpSync(join(root, 'build/native/obs/phonecam.dll'), join(dir, 'obs-plugins/64bit/phonecam.dll'));
-cpSync(join(root, 'windows/native/locale'), join(dir, 'data/obs-plugins/phonecam/locale'), { recursive: true });
+cpSync(join(root, 'build/native/obs/telekadraj.dll'), join(dir, 'obs-plugins/64bit/telekadraj.dll'));
+cpSync(join(root, 'windows/native/locale'), join(dir, 'data/obs-plugins/telekadraj/locale'), { recursive: true });
 
 mkdirSync(join(cfg, 'basic/profiles/Test'), { recursive: true });
 writeFileSync(join(cfg, 'user.ini'), '[General]\nFirstRun=true\nInfoIncrement=99\nEnableAutoUpdates=false\n[Basic]\nProfile=Test\nProfileDir=Test\n');
@@ -52,7 +52,7 @@ try {
   await call('CreateInput', { sceneName: scene, inputName: 'pcmic', inputKind: 'wasapi_input_capture', inputSettings: {} });
   await call('CreateInput', { sceneName: scene, inputName: 'manual', inputKind: 'wasapi_input_capture', inputSettings: {} });
   await call('SetInputAudioSyncOffset', { inputName: 'manual', inputAudioSyncOffset: 120 });
-  await call('CreateInput', { sceneName: scene, inputName: 'cam', inputKind: 'phonecam_source', inputSettings: { camera: 1, auto_sync: !process.argv.includes('--off') } });
+  await call('CreateInput', { sceneName: scene, inputName: 'cam', inputKind: 'telekadraj_source', inputSettings: { camera: 1, auto_sync: !process.argv.includes('--off') } });
   await sleep(7000);
   const offset = (await call('GetInputAudioSyncOffset', { inputName: 'pcmic' })).inputAudioSyncOffset;
   const numbers = await a.page.evaluate(() => { const c = cams.get(1); return { video: Math.round(c.latency), audio: Math.round(c.soundLatency ?? -1) }; });

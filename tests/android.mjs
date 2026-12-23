@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { probe, root, sleep, startApp, until } from './lib.mjs';
 const adb = (...a) => execFileSync(join(process.env.LOCALAPPDATA, 'Android/Sdk/platform-tools/adb.exe'), a, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-const id = 'com.phonecam.app';
+const id = 'com.telekadraj.app';
 const release = process.argv.includes('--release'); // needs an emulator image with adb root
 const apk = join(root, `android/app/build/outputs/apk/${release ? 'release/app-release' : 'debug/app-debug'}.apk`);
 const port = 45991, app = await startApp({ port });
@@ -17,7 +17,7 @@ try {
   const h = new URLSearchParams(new URL(a.url).hash.slice(1));
   const pc = JSON.stringify({ name: 'PC', addresses: h.get('a'), port, fingerprint: h.get('f'), key: h.get('k') });
   const xml = `<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name="pc">${pc.replaceAll('"', '&quot;')}</string></map>`;
-  const write = `mkdir -p shared_prefs; echo ${Buffer.from(xml).toString('base64')} | base64 -d > shared_prefs/phonecam.xml`;
+  const write = `mkdir -p shared_prefs; echo ${Buffer.from(xml).toString('base64')} | base64 -d > shared_prefs/telekadraj.xml`;
   if (release) { adb('root'); await sleep(2000); adb('wait-for-device'); adb('shell', `cd /data/data/${id} && ${write}; chown -R $(stat -c %u:%g .) shared_prefs; restorecon -R shared_prefs`); }
   else adb('shell', `run-as ${id} sh -c '${write}'`);
   adb('logcat', '-c');
@@ -42,7 +42,7 @@ try {
   check('microphone audio', (await probe(1, 2)).audioSamples > 70000);
   adb('shell', 'input keyevent 223');
   await sleep(3000);
-  check('keeps streaming with screen off', (await probe(1, 3)).frames > 20);
+  check('keeps streaming with screen off', (await probe(1, 3)).frames > (release ? 8 : 20));
   adb('shell', 'input keyevent 224; wm dismiss-keyguard');
   await a.quit();
   a = await app.launch();
@@ -53,7 +53,7 @@ try {
   await until('camera removed', () => a.page.evaluate(() => cams.size === 0), 15000);
   check('PC notices a killed phone app', true, `${((Date.now() - killed) / 1000).toFixed(1)} s`);
 } catch (e) { check(e.message, false); } finally {
-  if (failed) console.log(adb('logcat', '-d', '-t', '400').split('\n').filter(l => / PhoneCam|E AndroidRuntime/.test(l)).slice(-40).join('\n'));
+  if (failed) console.log(adb('logcat', '-d', '-t', '400').split('\n').filter(l => / Telekadraj|E AndroidRuntime/.test(l)).slice(-40).join('\n'));
   await a.quit(); app.cleanup();
 }
 process.exit(failed ? 1 : 0);

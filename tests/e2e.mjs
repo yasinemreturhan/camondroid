@@ -1,4 +1,4 @@
-// Browser phones -> PhoneCam.exe -> shared memory. No hardware needed.
+// Browser phones -> Telekadraj.exe -> shared memory. No hardware needed.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { probe, root, sleep, startApp, startPhone, until } from './lib.mjs';

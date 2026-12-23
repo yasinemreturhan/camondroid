@@ -12,12 +12,12 @@ export async function until(what, check, ms = 20000) {
   throw Error('timeout: ' + what);
 }
 
-export async function startApp({ port = 45990, cdp = 20000 + Math.floor(Math.random() * 20000), exe = process.env.PHONECAM_EXE ?? join(root, 'windows/PhoneCam/bin/Release/net10.0-windows/win-x64/PhoneCam.exe') } = {}) {
-  const data = mkdtempSync(join(tmpdir(), 'phonecam-'));
+export async function startApp({ port = 45990, cdp = 20000 + Math.floor(Math.random() * 20000), exe = process.env.TELEKADRAJ_EXE ?? join(root, 'windows/Telekadraj/bin/Release/net10.0-windows/win-x64/Telekadraj.exe') } = {}) {
+  const data = mkdtempSync(join(tmpdir(), 'telekadraj-'));
   const launch = async () => {
-    const child = spawn(exe, { env: { ...process.env, PHONECAM_DATA: data, PHONECAM_PORT: String(port), PHONECAM_BROWSER_ARGS: `--remote-debugging-port=${cdp}` } });
+    const child = spawn(exe, { env: { ...process.env, TELEKADRAJ_DATA: data, TELEKADRAJ_PORT: String(port), TELEKADRAJ_BROWSER_ARGS: `--remote-debugging-port=${cdp}` } });
     const browser = await until('app window', () => chromium.connectOverCDP(`http://127.0.0.1:${cdp}`), 12000);
-    const page = await until('app page', async () => browser.contexts()[0].pages().find(p => p.url().includes('phonecam.app')));
+    const page = await until('app page', async () => browser.contexts()[0].pages().find(p => p.url().includes('telekadraj.app')));
     page.on('console', m => ['warning', 'error'].includes(m.type()) && console.log('  [app]', m.text()));
     page.on('pageerror', e => console.log('  [app error]', e.message));
     const url = await until('qr', () => page.evaluate(() => document.getElementById('qr').dataset.url));

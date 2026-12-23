@@ -3,7 +3,7 @@ using System.Net;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.FileProviders;
 
-namespace PhoneCam;
+namespace Telekadraj;
 
 public sealed record ConnectRequest(string? Id, string? Name, string? Key, string? Token, string? Sdp);
 

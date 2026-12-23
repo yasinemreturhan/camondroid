@@ -1,4 +1,4 @@
-// Shared memory contract between PhoneCam.exe (writer) and the OBS plugin /
+// Shared memory contract between Telekadraj.exe (writer) and the OBS plugin /
 // virtual camera (readers). Keep in sync with FrameHub.cs.
 #pragma once
 #include <stdint.h>
@@ -51,7 +51,7 @@ static inline int pc_live(pc_reader_t *r)
 	LARGE_INTEGER now, freq;
 	if (!r->h) {
 		wchar_t name[32];
-		wsprintfW(name, L"Local\\PhoneCam.1.%d", r->camera);
+		wsprintfW(name, L"Local\\Telekadraj.1.%d", r->camera);
 		r->map = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
 		if (!r->map) return 0;
 		r->h = (pc_header_t *)MapViewOfFile(r->map, FILE_MAP_READ, 0, 0, PC_TOTAL_BYTES);

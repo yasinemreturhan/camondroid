@@ -10,14 +10,14 @@ val signing = Properties().apply {
 }
 
 android {
-    namespace = "com.phonecam.app"
+    namespace = "com.telekadraj.app"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.phonecam.app"
+        applicationId = "com.telekadraj.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 110
+        versionName = "1.1.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {

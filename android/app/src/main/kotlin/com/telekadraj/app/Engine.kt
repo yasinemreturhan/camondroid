@@ -1,4 +1,4 @@
-package com.phonecam.app
+package com.telekadraj.app
 
 import android.Manifest
 import android.content.Context
@@ -65,13 +65,13 @@ class Engine(private val context: Context, private var pc: Computer, private val
     val state = MutableStateFlow(LiveState(pc.name))
     val egl: EglBase = EglBase.create()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val prefs = context.getSharedPreferences("phonecam", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("telekadraj", Context.MODE_PRIVATE)
     private val audioModule = JavaAudioDeviceModule.builder(context).setUseHardwareAcousticEchoCanceler(false).createAudioDeviceModule()
     private val factory: PeerConnectionFactory
     private val source by lazy { factory.createVideoSource(false) }
     val video: VideoTrack
     private var audio: AudioTrack? = null
-    private val camera: PhoneCamera
+    private val camera: Telekadrajera
     private var quality = prefs.getString("quality", null) ?: "1080p30"
     private var connection: PeerConnection? = null
     private var channel: DataChannel? = null
@@ -93,7 +93,7 @@ class Engine(private val context: Context, private var pc: Computer, private val
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
         video = factory.createVideoTrack("video", source)
-        camera = PhoneCamera(context, egl.eglBaseContext, source.capturerObserver) { scope.launch { cameraLost() } }
+        camera = Telekadrajera(context, egl.eglBaseContext, source.capturerObserver) { scope.launch { cameraLost() } }
         power.addThermalStatusListener(context.mainExecutor, thermalListener)
         val lens = camera.lenses.find { it.id == prefs.getString("lens", null) } ?: camera.lenses.firstOrNull()
         state.update { it.copy(lenses = camera.lenses) }
@@ -221,7 +221,7 @@ class Engine(private val context: Context, private var pc: Computer, private val
         val s = videoSender ?: return
         val p = s.parameters
         val e = p.encodings.firstOrNull() ?: return
-        val (size, fps) = PhoneCamera.parse(quality)
+        val (size, fps) = Telekadrajera.parse(quality)
         val hot = thermal >= PowerManager.THERMAL_STATUS_SEVERE
         e.maxBitrateBps = ((if (size.height >= 1080) 12_000_000 else 7_000_000) * (if (fps > 30) 1.5 else 1.0) * (if (hot) .5 else 1.0)).toInt()
         e.maxFramerate = when { thermal >= PowerManager.THERMAL_STATUS_CRITICAL -> 20; hot -> 30; else -> fps }
@@ -340,5 +340,5 @@ class Engine(private val context: Context, private var pc: Computer, private val
         egl.release()
     }
 
-    private companion object { const val TAG = "PhoneCam" }
+    private companion object { const val TAG = "Telekadraj" }
 }

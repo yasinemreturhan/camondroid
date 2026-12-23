@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="welcome">Use this phone as a camera on your PC</string>
-    <string name="welcome_text">Open PhoneCam on your PC and scan the code it shows. Phone and PC must be on the same Wi-Fi.</string>
+    <string name="welcome_text">Open Telekadraj on your PC and scan the code it shows. Phone and PC must be on the same Wi-Fi.</string>
     <string name="scan">Scan code</string>
-    <string name="scan_prompt">Point at the code in PhoneCam on your PC</string>
-    <string name="not_ours">This is not a PhoneCam code. Scan the code shown on your PC.</string>
+    <string name="scan_prompt">Point at the code in Telekadraj on your PC</string>
+    <string name="not_ours">This is not a Telekadraj code. Scan the code shown on your PC.</string>
     <string name="ready">Paired with %s</string>
     <string name="ready_text">You can turn the screen off after the camera starts.</string>
     <string name="start">Start camera</string>
     <string name="other_pc">Pair with another PC</string>
     <string name="connecting">Connecting to %s…</string>
-    <string name="searching">Waiting for %s. Is PhoneCam open on the PC, on the same Wi-Fi?</string>
+    <string name="searching">Waiting for %s. Is Telekadraj open on the PC, on the same Wi-Fi?</string>
     <string name="live">Live on %s</string>
     <string name="hot">The phone is hot, quality is reduced</string>
     <string name="unpaired">Pairing is no longer valid. Scan the code again.</string>
     <string name="full">The PC already has 4 phones connected.</string>
     <string name="camera_busy">Waiting for the camera. Another app may be using it.</string>
-    <string name="need_camera">PhoneCam needs the camera permission.</string>
+    <string name="need_camera">Telekadraj needs the camera permission.</string>
     <string name="open_settings">Open settings</string>
     <string name="back">Back</string>
     <string name="front">Front</string>

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 
-namespace PhoneCam;
+namespace Telekadraj;
 
-/// <summary>Publishes decoded frames to OBS and the virtual camera. Layout: native/phonecam_shm.h.</summary>
+/// <summary>Publishes decoded frames to OBS and the virtual camera. Layout: native/telekadraj_shm.h.</summary>
 public sealed unsafe class FrameHub : IDisposable
 {
     public const int Buffers = 3, FrameBytes = 1920 * 1088 * 3 / 2, AudioSamples = 48000, HeaderBytes = 4096;
@@ -15,7 +15,7 @@ public sealed unsafe class FrameHub : IDisposable
 
     public FrameHub(int camera)
     {
-        _file = MemoryMappedFile.CreateOrOpen($@"Local\PhoneCam.1.{camera}", HeaderBytes + Buffers * FrameBytes + AudioSamples * 4);
+        _file = MemoryMappedFile.CreateOrOpen($@"Local\Telekadraj.1.{camera}", HeaderBytes + Buffers * FrameBytes + AudioSamples * 4);
         _view = _file.CreateViewAccessor();
         _view.SafeMemoryMappedViewHandle.AcquirePointer(ref _p);
         for (var i = 0; i < Buffers; i++) *(long*)(_p + 32 + i * 24) &= ~1L;

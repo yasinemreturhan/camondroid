@@ -1,4 +1,4 @@
-# Builds everything into dist\: PhoneCam-Setup.exe and PhoneCam.apk
+# Builds everything into dist\: Telekadraj-Setup.exe and Telekadraj.apk
 # Needs: .NET 10 SDK, Visual Studio C++ tools, OBS Studio, Inno Setup 6, Android SDK, JDK 17+
 param([string]$Dotnet = 'dotnet', [string]$Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", [string]$ObsSource = "$PSScriptRoot\build\obs-source", [switch]$SkipAndroid)
 $ErrorActionPreference = 'Stop'
@@ -19,12 +19,12 @@ function Start-Step($name, $file, $arguments, $dir) {
   [pscustomobject]@{ Name = $name; Process = $p }
 }
 $steps = @(
-  Start-Step 'publish' $Dotnet "publish `"$root\windows\PhoneCam\PhoneCam.csproj`" -c Release --self-contained -p:PublishReadyToRun=true -p:DebugType=none -o `"$root\build\publish`"" $root
+  Start-Step 'publish' $Dotnet "publish `"$root\windows\Telekadraj\Telekadraj.csproj`" -c Release --self-contained -p:PublishReadyToRun=true -p:DebugType=none -o `"$root\build\publish`"" $root
   Start-Step 'native' 'powershell' "-NoProfile -ExecutionPolicy Bypass -File `"$root\windows\native\build.ps1`" -ObsSource `"$ObsSource`"" $root
 )
-if (-not $SkipAndroid) { $steps += Start-Step 'android' "$root\android\gradlew.bat" '--console=plain :app:assembleRelease' "$root\android" }
+if (-not $SkipAndroid) { $steps += Start-Step 'android' "$root\android\gradlew.bat" '--no-daemon --console=plain :app:assembleRelease' "$root\android" }
 foreach ($s in $steps) { $s.Process.WaitForExit(); if ($s.Process.ExitCode) { Get-Content "$root\build\$($s.Name).log", "$root\build\$($s.Name).err" | Select-Object -Last 30; throw "$($s.Name) failed" } }
-& $Iscc /Q "$root\windows\installer\phonecam.iss"
+& $Iscc /Q "$root\windows\installer\telekadraj.iss"
 if ($LASTEXITCODE) { throw 'installer failed' }
-if (-not $SkipAndroid) { Copy-Item "$root\android\app\build\outputs\apk\release\app-release.apk" "$root\dist\PhoneCam.apk" }
+if (-not $SkipAndroid) { Copy-Item "$root\android\app\build\outputs\apk\release\app-release.apk" "$root\dist\Telekadraj.apk" }
 Get-ChildItem "$root\dist" | ForEach-Object { '{0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }

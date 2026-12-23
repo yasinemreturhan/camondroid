@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="welcome">Bu telefonu bilgisayarında kamera olarak kullan</string>
-    <string name="welcome_text">Bilgisayarında PhoneCam\'i aç ve gösterdiği kodu okut. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.</string>
+    <string name="welcome_text">Bilgisayarında Telekadraj\'ı aç ve gösterdiği kodu okut. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.</string>
     <string name="scan">Kodu okut</string>
-    <string name="scan_prompt">Bilgisayardaki PhoneCam kodunu kameraya göster</string>
-    <string name="not_ours">Bu bir PhoneCam kodu değil. Bilgisayardaki kodu okut.</string>
+    <string name="scan_prompt">Bilgisayardaki Telekadraj kodunu kameraya göster</string>
+    <string name="not_ours">Bu bir Telekadraj kodu değil. Bilgisayardaki kodu okut.</string>
     <string name="ready">%s ile eşleşti</string>
     <string name="ready_text">Kamera başladıktan sonra ekranı kapatabilirsin.</string>
     <string name="start">Kamerayı başlat</string>
     <string name="other_pc">Başka bilgisayarla eşleştir</string>
     <string name="connecting">%s bilgisayarına bağlanıyor…</string>
-    <string name="searching">%s bekleniyor. Bilgisayarda PhoneCam açık ve aynı Wi-Fi ağında mı?</string>
+    <string name="searching">%s bekleniyor. Bilgisayarda Telekadraj açık ve aynı Wi-Fi ağında mı?</string>
     <string name="live">%s bilgisayarında yayında</string>
     <string name="hot">Telefon ısındı, kalite düşürüldü</string>
     <string name="unpaired">Eşleşme artık geçerli değil. Kodu yeniden okut.</string>
     <string name="full">Bilgisayara zaten 4 telefon bağlı.</string>
     <string name="camera_busy">Kamera bekleniyor. Başka bir uygulama kullanıyor olabilir.</string>
-    <string name="need_camera">PhoneCam için kamera izni gerekli.</string>
+    <string name="need_camera">Telekadraj için kamera izni gerekli.</string>
     <string name="open_settings">Ayarları aç</string>
     <string name="back">Arka</string>
     <string name="front">Ön</string>

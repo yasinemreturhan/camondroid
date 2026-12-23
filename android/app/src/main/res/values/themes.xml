@@ -2,7 +2,7 @@
 <resources>
     <color name="background">#101114</color>
     <color name="accent">#FF7D4D</color>
-    <style name="Theme.PhoneCam" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Telekadraj" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
 </resources>

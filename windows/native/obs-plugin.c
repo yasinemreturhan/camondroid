@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// OBS source "PhoneCam": takes the newest frame from shared memory, no queue in between.
+// OBS source "Telekadraj": takes the newest frame from shared memory, no queue in between.
 #include <obs-module.h>
 #include <util/platform.h>
 #include <util/threading.h>
-#include "phonecam_shm.h"
+#include "telekadraj_shm.h"
 
 OBS_DECLARE_MODULE()
-OBS_MODULE_USE_DEFAULT_LOCALE("phonecam", "en-US")
+OBS_MODULE_USE_DEFAULT_LOCALE("telekadraj", "en-US")
 
-struct phonecam {
+struct telekadraj {
 	obs_source_t *source;
 	pthread_t thread;
 	volatile bool stop;
@@ -20,10 +20,10 @@ struct phonecam {
 static const char *get_name(void *unused)
 {
 	UNUSED_PARAMETER(unused);
-	return "PhoneCam";
+	return "Telekadraj";
 }
 
-static void send_video(struct phonecam *p, const pc_frame_t *f)
+static void send_video(struct telekadraj *p, const pc_frame_t *f)
 {
 	struct obs_source_frame frame = {0};
 	frame.format = VIDEO_FORMAT_NV12;
@@ -40,7 +40,7 @@ static void send_video(struct phonecam *p, const pc_frame_t *f)
 	obs_source_output_video(p->source, &frame);
 }
 
-static void send_audio(struct phonecam *p, pc_reader_t *r, LONG64 *pos, uint64_t *next)
+static void send_audio(struct telekadraj *p, pc_reader_t *r, LONG64 *pos, uint64_t *next)
 {
 	LONG64 end = r->h->audio_pos;
 	if (*pos < 0 || end < *pos || end - *pos > PC_AUDIO_SAMPLES / 4) *pos = end;
@@ -66,7 +66,7 @@ static void send_audio(struct phonecam *p, pc_reader_t *r, LONG64 *pos, uint64_t
 // Small changes are left alone: every change is a tiny gap in the sound.
 #define SYNC_STEP_NS 25000000LL
 
-static struct phonecam *volatile mic_owner;
+static struct telekadraj *volatile mic_owner;
 
 struct mic_sync {
 	int64_t offset;
@@ -79,26 +79,26 @@ static bool sync_mic(void *data, obs_source_t *mic)
 	if (!id || strcmp(id, "wasapi_input_capture") != 0) return true;
 	int64_t now = obs_source_get_sync_offset(mic);
 	obs_data_t *priv = obs_source_get_private_settings(mic);
-	int64_t ours = obs_data_get_int(priv, "phonecam_offset");
+	int64_t ours = obs_data_get_int(priv, "telekadraj_offset");
 	// Never touch an offset the user has set.
 	if (now == ours && now != want && (want == 0 || now == 0 || llabs(want - now) >= SYNC_STEP_NS)) {
 		obs_source_set_sync_offset(mic, want);
-		obs_data_set_int(priv, "phonecam_offset", want);
+		obs_data_set_int(priv, "telekadraj_offset", want);
 	}
 	obs_data_release(priv);
 	return true;
 }
 
-static void sync_mics(struct phonecam *p, int64_t offset)
+static void sync_mics(struct telekadraj *p, int64_t offset)
 {
-	struct phonecam *owner = InterlockedCompareExchangePointer((PVOID volatile *)&mic_owner, p, NULL);
+	struct telekadraj *owner = InterlockedCompareExchangePointer((PVOID volatile *)&mic_owner, p, NULL);
 	if (owner && owner != p) return;
 	struct mic_sync s = {offset};
 	obs_enum_sources(sync_mic, &s);
 	if (offset == 0) InterlockedExchangePointer((PVOID volatile *)&mic_owner, NULL);
 }
 
-static void sync_sound(struct phonecam *p, pc_reader_t *r)
+static void sync_sound(struct telekadraj *p, pc_reader_t *r)
 {
 	int64_t delay = r->h->video_delay;
 	if (delay <= 0) return;
@@ -110,13 +110,13 @@ static void sync_sound(struct phonecam *p, pc_reader_t *r)
 
 static void *run(void *data)
 {
-	struct phonecam *p = data;
+	struct telekadraj *p = data;
 	pc_reader_t reader = {0};
 	LONG64 last = 0, audio = -1;
 	uint64_t next_audio = 0;
 	bool shown = false, synced = false;
 	uint64_t next_sync = 0, lost_at = 0;
-	os_set_thread_name("phonecam");
+	os_set_thread_name("telekadraj");
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 	HANDLE timer = CreateWaitableTimerExW(NULL, NULL, 2 /* high resolution */, TIMER_ALL_ACCESS);
 	while (!p->stop) {
@@ -167,14 +167,14 @@ static void *run(void *data)
 
 static void update(void *data, obs_data_t *settings)
 {
-	struct phonecam *p = data;
+	struct telekadraj *p = data;
 	p->camera = (long)obs_data_get_int(settings, "camera");
 	p->auto_sync = obs_data_get_bool(settings, "auto_sync");
 }
 
 static void destroy(void *data)
 {
-	struct phonecam *p = data;
+	struct telekadraj *p = data;
 	p->stop = true;
 	pthread_join(p->thread, NULL);
 	bfree(p->pixels);
@@ -183,7 +183,7 @@ static void destroy(void *data)
 
 static void *create(obs_data_t *settings, obs_source_t *source)
 {
-	struct phonecam *p = bzalloc(sizeof(*p));
+	struct telekadraj *p = bzalloc(sizeof(*p));
 	p->source = source;
 	p->pixels = bmalloc(PC_FRAME_BYTES);
 	obs_source_set_async_unbuffered(source, true);
@@ -210,7 +210,7 @@ static obs_properties_t *properties(void *data)
 	obs_property_t *list = obs_properties_add_list(props, "camera", obs_module_text("Camera"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 	for (int i = 1; i <= PC_CAMERAS; i++) {
 		char name[32];
-		snprintf(name, sizeof(name), "PhoneCam %d", i);
+		snprintf(name, sizeof(name), "Telekadraj %d", i);
 		obs_property_list_add_int(list, name, i);
 	}
 	obs_properties_add_bool(props, "auto_sync", obs_module_text("AutoSync"));
@@ -218,7 +218,7 @@ static obs_properties_t *properties(void *data)
 }
 
 static struct obs_source_info info = {
-	.id = "phonecam_source",
+	.id = "telekadraj_source",
 	.type = OBS_SOURCE_TYPE_INPUT,
 	.output_flags = OBS_SOURCE_ASYNC_VIDEO | OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE,
 	.icon_type = OBS_ICON_TYPE_CAMERA,

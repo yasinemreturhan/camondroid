@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
-namespace PhoneCam;
+namespace Telekadraj;
 
 public sealed record NetAddress(IPAddress Ip, string Label);
 
@@ -32,13 +32,13 @@ public static class Net
         try
         {
             using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, port));
-            var reply = System.Text.Encoding.ASCII.GetBytes("PHONECAM! " + fingerprint);
+            var reply = System.Text.Encoding.ASCII.GetBytes("TELEKADRAJ! " + fingerprint);
             while (!stop.IsCancellationRequested)
             {
                 try
                 {
                     var m = await udp.ReceiveAsync(stop);
-                    if (m.Buffer.AsSpan().SequenceEqual("PHONECAM?"u8)) await udp.SendAsync(reply, m.RemoteEndPoint, stop);
+                    if (m.Buffer.AsSpan().SequenceEqual("TELEKADRAJ?"u8)) await udp.SendAsync(reply, m.RemoteEndPoint, stop);
                 }
                 catch (SocketException) { }
             }

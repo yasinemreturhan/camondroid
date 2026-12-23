@@ -18,8 +18,8 @@ async function obs(phone) {
   mkdirSync(join(cfg, 'plugin_config/obs-websocket'), { recursive: true });
   writeFileSync(join(cfg, 'plugin_config/obs-websocket/config.json'), JSON.stringify({ first_load: false, server_enabled: true, server_port: 45999, auth_required: false, alerts_enabled: false }));
   for (const f of ['global.ini', 'user.ini']) writeFileSync(join(cfg, f), '[General]\nFirstRun=true\nInfoIncrement=99\nEnableAutoUpdates=false\n');
-  cpSync(join(root, 'build/native/obs/phonecam.dll'), join(dir, 'obs-plugins/64bit/phonecam.dll'));
-  cpSync(join(root, 'windows/native/locale'), join(dir, 'data/obs-plugins/phonecam/locale'), { recursive: true });
+  cpSync(join(root, 'build/native/obs/telekadraj.dll'), join(dir, 'obs-plugins/64bit/telekadraj.dll'));
+  cpSync(join(root, 'windows/native/locale'), join(dir, 'data/obs-plugins/telekadraj/locale'), { recursive: true });
   const child = spawn(join(dir, 'bin/64bit/obs64.exe'), ['--portable', '--multi', '--minimize-to-tray', '--disable-shutdown-check', '--disable-updater'], { cwd: join(dir, 'bin/64bit') });
   try {
     const ws = await until('obs-websocket', () => new Promise((ok, no) => { const w = new WebSocket('ws://127.0.0.1:45999'); w.onmessage = () => ok(w); w.onerror = no; }), 25000);
@@ -30,7 +30,7 @@ async function obs(phone) {
     await ready;
     const call = (requestType, requestData = {}) => new Promise(r => { const requestId = String(++id); waiting.set(requestId, r); ws.send(JSON.stringify({ op: 6, d: { requestType, requestId, requestData } })); });
     const scene = await until('obs scene', async () => (await call('GetCurrentProgramScene')).responseData?.sceneName);
-    const made = await call('CreateInput', { sceneName: scene, inputName: 'cam', inputKind: 'phonecam_source', inputSettings: { camera: 1 } });
+    const made = await call('CreateInput', { sceneName: scene, inputName: 'cam', inputKind: 'telekadraj_source', inputSettings: { camera: 1 } });
     if (!made.requestStatus.result) throw Error('OBS: ' + made.requestStatus.comment);
     await sleep(1500);
     const ages = [];
@@ -49,8 +49,8 @@ async function obs(phone) {
 }
 
 async function virtualCamera() {
-  const dll = join(root, 'build/native/x64/phonecam-camera.dll');
-  const registered = process.env.PHONECAM_INSTALLED; // otherwise needs an elevated shell
+  const dll = join(root, 'build/native/x64/telekadraj-camera.dll');
+  const registered = process.env.TELEKADRAJ_INSTALLED; // otherwise needs an elevated shell
   if (!registered) execFileSync('regsvr32', ['/s', dll]);
   let browser;
   try {
@@ -61,7 +61,7 @@ async function virtualCamera() {
     return await p.evaluate(`(async () => {
       (await navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null))?.getTracks().forEach(t => t.stop());
       const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-      const d = all.find(d => d.label.startsWith('PhoneCam 1'));
+      const d = all.find(d => d.label.startsWith('Telekadraj 1'));
       if (!d) return { error: 'not listed', all: all.map(d => d.label) };
       const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: 1920, height: 1080, frameRate: 30 } });
       const v = document.createElement('video'); v.muted = true; v.srcObject = s; await v.play();

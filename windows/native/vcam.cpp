@@ -1,4 +1,4 @@
-// DirectShow virtual cameras "PhoneCam 1" and "PhoneCam 2" for Zoom, Discord, browsers and so on.
+// DirectShow virtual cameras "Telekadraj 1" and "Telekadraj 2" for Zoom, Discord, browsers and so on.
 #include <initguid.h>
 #include <dshow.h>
 #include <dvdmedia.h>
@@ -10,7 +10,7 @@
 #include <new>
 #include <thread>
 #include <vector>
-#include "phonecam_shm.h"
+#include "telekadraj_shm.h"
 
 static const int DEVICES = 2;
 // {6B0E7A51-3C5D-4E0B-9D43-70C1F2A9E1x0}
@@ -377,7 +377,7 @@ private:
 
 class Filter final : public IBaseFilter, public IAMFilterMiscFlags {
 public:
-	explicit Filter(int n) : camera(n), pin(this, n) { objects++; wsprintfW(name, L"PhoneCam %d", n); }
+	explicit Filter(int n) : camera(n), pin(this, n) { objects++; wsprintfW(name, L"Telekadraj %d", n); }
 	~Filter() { pin.stop(); if (clock) clock->Release(); objects--; }
 
 	STDMETHODIMP QueryInterface(REFIID id, void **out) override
@@ -679,7 +679,7 @@ static HRESULT registration(bool add)
 		wchar_t guid[40], key[80], name[16];
 		StringFromGUID2(id, guid, 40);
 		wsprintfW(key, L"CLSID\\%s", guid);
-		wsprintfW(name, L"PhoneCam %d", n);
+		wsprintfW(name, L"Telekadraj %d", n);
 		mapper->UnregisterFilter(&CLSID_VideoInputDeviceCategory, nullptr, id);
 		RegDeleteTreeW(HKEY_CLASSES_ROOT, key);
 		if (!add) continue;

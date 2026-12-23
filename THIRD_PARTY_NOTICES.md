@@ -1,6 +1,6 @@
 # Third-party software
 
-PhoneCam's own code is under the [MIT License](LICENSE), except the OBS plugin
+Telekadraj's own code is under the [MIT License](LICENSE), except the OBS plugin
 (`windows/native/obs-plugin.c`), which links to libobs and is under
 [GPL-2.0-or-later](LICENSES/GPL-2.0.txt).
 
@@ -17,4 +17,4 @@ PhoneCam's own code is under the [MIT License](LICENSE), except the OBS plugin
 | [Gradle Wrapper](https://gradle.org) | Android build | Apache-2.0 |
 | [Playwright](https://playwright.dev) | Tests | Apache-2.0 |
 
-H.264 may be covered by patents in some countries. PhoneCam ships no H.264 encoder or decoder of its own beyond what these components contain; it asks the phone and Windows for theirs.
+H.264 may be covered by patents in some countries. Telekadraj ships no H.264 encoder or decoder of its own beyond what these components contain; it asks the phone and Windows for theirs.

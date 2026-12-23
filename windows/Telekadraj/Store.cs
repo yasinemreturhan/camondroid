@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
-namespace PhoneCam;
+namespace Telekadraj;
 
 public sealed class Phone
 {
@@ -55,9 +55,9 @@ public sealed class Store
 
     static X509Certificate2 Issue(ECDsa key)
     {
-        var req = new CertificateRequest("CN=PhoneCam", key, HashAlgorithmName.SHA256);
+        var req = new CertificateRequest("CN=Telekadraj", key, HashAlgorithmName.SHA256);
         var san = new SubjectAlternativeNameBuilder();
-        san.AddDnsName("phonecam.local");
+        san.AddDnsName("telekadraj.local");
         foreach (var a in Net.Addresses()) san.AddIpAddress(a.Ip);
         req.CertificateExtensions.Add(san.Build());
         req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));

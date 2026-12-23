@@ -4,7 +4,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using QRCoder;
 
-namespace PhoneCam;
+namespace Telekadraj;
 
 public sealed class MainForm : Form
 {
@@ -28,17 +28,17 @@ public sealed class MainForm : Form
     readonly int _port;
     Store _store = null!;
     Server _server = null!;
-    static readonly uint ShowMessage = RegisterWindowMessage("PhoneCam.Show");
+    static readonly uint ShowMessage = RegisterWindowMessage("Telekadraj.Show");
 
     public MainForm(string data, int port)
     {
         (_data, _port) = (data, port);
-        Text = "PhoneCam";
+        Text = "Telekadraj";
         BackColor = Color.FromArgb(16, 17, 20);
         ClientSize = new Size(LogicalToDeviceUnits(1080), LogicalToDeviceUnits(700));
         MinimumSize = new Size(LogicalToDeviceUnits(760), LogicalToDeviceUnits(560));
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = new Icon(Path.Combine(AppContext.BaseDirectory, "phonecam.ico"));
+        Icon = new Icon(Path.Combine(AppContext.BaseDirectory, "telekadraj.ico"));
         Controls.Add(_web);
         var dark = 1;
         DwmSetWindowAttribute(Handle, 20, ref dark, 4);
@@ -64,7 +64,7 @@ public sealed class MainForm : Form
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_data, "WebView2"), new CoreWebView2EnvironmentOptions(
                 "--disable-features=WebRtcHideLocalIpsWithMdns,CalculateNativeWinOcclusion --disable-background-timer-throttling " +
                 "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required " +
-                Environment.GetEnvironmentVariable("PHONECAM_BROWSER_ARGS")));
+                Environment.GetEnvironmentVariable("TELEKADRAJ_BROWSER_ARGS")));
             await _web.EnsureCoreWebView2Async(env);
             env.ProcessInfosChanged += (_, _) => Prioritise(env);
             Prioritise(env);
@@ -74,8 +74,8 @@ public sealed class MainForm : Form
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.SetVirtualHostNameToFolderMapping("phonecam.app", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
-            core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith("https://phonecam.app/");
+            core.SetVirtualHostNameToFolderMapping("telekadraj.app", Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
+            core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith("https://telekadraj.app/");
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.WebMessageReceived += (_, e) => OnMessage(e.WebMessageAsJson);
             core.ProcessFailed += (_, e) =>
@@ -84,11 +84,11 @@ public sealed class MainForm : Form
             };
             await _server.Start();
             _ = Net.AnswerDiscovery(_port, _store.Fingerprint, _stop.Token);
-            core.Navigate("https://phonecam.app/index.html");
+            core.Navigate("https://telekadraj.app/index.html");
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            Fail("Microsoft Edge WebView2 bulunamadı. PhoneCam kurulumunu yeniden çalıştırın.\n\nMicrosoft Edge WebView2 is missing. Run PhoneCam setup again.");
+            Fail("Microsoft Edge WebView2 bulunamadı. Telekadraj kurulumunu yeniden çalıştırın.\n\nMicrosoft Edge WebView2 is missing. Run Telekadraj setup again.");
         }
         catch (IOException e)
         {
@@ -110,7 +110,7 @@ public sealed class MainForm : Form
 
     void Fail(string text)
     {
-        MessageBox.Show(this, text, "PhoneCam", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(this, text, "Telekadraj", MessageBoxButtons.OK, MessageBoxIcon.Error);
         Close();
     }
 

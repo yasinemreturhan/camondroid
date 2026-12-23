@@ -1,4 +1,4 @@
-package com.phonecam.app
+package com.telekadraj.app
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -40,7 +40,7 @@ data class Computer(
     }.toString()).apply()
 
     companion object {
-        private fun prefs(c: Context) = c.getSharedPreferences("phonecam", Context.MODE_PRIVATE)
+        private fun prefs(c: Context) = c.getSharedPreferences("telekadraj", Context.MODE_PRIVATE)
 
         fun load(context: Context): Computer? = prefs(context).getString("pc", null)?.let {
             val j = JSONObject(it)
@@ -112,14 +112,14 @@ object Http {
             DatagramSocket().use { s ->
                 s.broadcast = true
                 s.soTimeout = 800
-                val ask = "PHONECAM?".toByteArray()
+                val ask = "TELEKADRAJ?".toByteArray()
                 NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
                     .flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast }.plus(InetAddress.getByName("255.255.255.255"))
                     .forEach { runCatching { s.send(DatagramPacket(ask, ask.size, it, pc.port)) } }
                 val buffer = DatagramPacket(ByteArray(128), 128)
                 while (true) {
                     s.receive(buffer)
-                    if (String(buffer.data, 0, buffer.length) == "PHONECAM! ${pc.fingerprint}") return@runCatching buffer.address.hostAddress
+                    if (String(buffer.data, 0, buffer.length) == "TELEKADRAJ! ${pc.fingerprint}") return@runCatching buffer.address.hostAddress
                 }
                 @Suppress("UNREACHABLE_CODE") null
             }

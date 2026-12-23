@@ -1,4 +1,4 @@
-package com.phonecam.app
+package com.telekadraj.app
 
 import android.Manifest
 import android.content.Intent

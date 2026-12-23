@@ -1,7 +1,7 @@
 // Measures real delay: the test sender paints its clock as a 40-bit barcode, this reads it back from shared memory.
 #include <stdio.h>
 #include <stdlib.h>
-#include "../windows/native/phonecam_shm.h"
+#include "../windows/native/telekadraj_shm.h"
 
 static double now_ms(void)
 {

@@ -1,4 +1,4 @@
-namespace PhoneCam;
+namespace Telekadraj;
 
 public static unsafe class Yuv
 {

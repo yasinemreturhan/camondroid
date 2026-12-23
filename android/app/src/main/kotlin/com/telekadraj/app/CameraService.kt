@@ -1,4 +1,4 @@
-package com.phonecam.app
+package com.telekadraj.app
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -28,10 +28,10 @@ class CameraService : Service() {
         if (intent?.action == STOP || pc == null) { stopSelf(); return START_NOT_STICKY }
         try { foreground(false) } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (engine.value == null) {
-            wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneCam:camera").apply { acquire() }
+            wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Telekadraj:camera").apply { acquire() }
             @Suppress("DEPRECATION")
             val mode = WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(mode, "PhoneCam").apply { acquire() }
+            wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(mode, "Telekadraj").apply { acquire() }
             message.value = null
             engine.value = Engine(this, pc, ::foreground) { reason -> message.value = reason; stopSelf() }
         }
